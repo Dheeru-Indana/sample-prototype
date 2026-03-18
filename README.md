@@ -1,4 +1,4 @@
-# Kavacham
+# GigKavacham
 
 ### AI-Powered Parametric Income Insurance for India's Gig Workers
 
@@ -10,8 +10,6 @@
 
 | | |
 |---|---|
-| **Demo Video** | <!-- FILL IN: Paste your 2-minute video link here (YouTube / Google Drive) --> |
-| **Live Demo** | <!-- FILL IN: Paste your deployed app URL here (Render / Railway / Vercel) --> |
 | **Hackathon** | Guidewire DEVTrails 2026 — Unicorn Chase |
 | **Phase** | Phase 1 — Ideation & Foundation |
 
@@ -51,13 +49,13 @@ The gap is structural:
 | Days or weeks for settlement | Instant payout on the day of disruption |
 | Complex onboarding processes | Two-minute signup on any device |
 
-Kavacham is built to close this gap entirely.
+GigKavacham is built to close this gap entirely.
 
 ---
 
 ## 2. Solution Overview
 
-**Kavacham** is an AI-powered parametric income insurance platform designed exclusively for food delivery partners on Zomato and Swiggy. It continuously monitors real-time environmental and social disruption signals across delivery zones. When a composite disruption threshold is crossed, the platform **automatically initiates a claim and disburses the payout** — with no action required from the worker.
+**GigKavacham** is an AI-powered parametric income insurance platform designed exclusively for food delivery partners on Zomato and Swiggy. It continuously monitors real-time environmental and social disruption signals across delivery zones. When a composite disruption threshold is crossed, the platform **automatically initiates a claim and disburses the payout** — with no action required from the worker.
 
 **What makes it parametric:** Payouts are triggered by objective, measurable external parameters — rainfall intensity, air quality index, platform order-volume drop — not by manual claim submission or loss assessment. The moment conditions cross the defined threshold, money moves.
 
@@ -96,15 +94,15 @@ Key Pain  : Northeast Monsoon (October to December) costs him 3 to 5 working day
 
 > *Wednesday, 14 October. 3 PM. The IMD red alert was issued but Ravi had no idea. By 4 PM, rainfall in T. Nagar crosses 42mm per hour. Both Zomato and Swiggy show near-zero orders in his zone. Ravi sits at his tea stall watching the rain, knowing he is losing Rs 400 for every hour he cannot ride.*
 
-**Without Kavacham:** Ravi loses Rs 2,400 that evening with no recourse.
+**Without GigKavacham:** Ravi loses Rs 2,400 that evening with no recourse.
 
-**With Kavacham:**
+**With GigKavacham:**
 
 1. At 4:12 PM, the Trigger Monitor detects a Disruption Composite Score (DCS) of 0.82 in the T. Nagar zone, above the 0.70 threshold.
 2. The Fraud Validator cross-checks: the rainfall API confirms 42mm per hour; the Swiggy order index for zone T05 is down 68 percent from its 30-day baseline.
 3. At 4:15 PM, a claim is auto-generated. Ravi's payout = 6 hours × Rs 100 per hour = **Rs 600**.
 4. A Razorpay sandbox transaction initiates a UPI transfer to Ravi's account.
-5. Ravi receives a WhatsApp message: *"Kavacham: Heavy rain detected in your zone. Rs 600 has been credited to your account. Stay safe."*
+5. Ravi receives a WhatsApp message: *"GigKavacham: Heavy rain detected in your zone. Rs 600 has been credited to your account. Stay safe."*
 
 **Total time from disruption to payout: under 5 minutes. Zero action required from Ravi.**
 
@@ -114,7 +112,7 @@ Key Pain  : Northeast Monsoon (October to December) costs him 3 to 5 working day
 
 > *Saturday. A local political event triggers an unannounced curfew across three zones in North Chennai. Priya, a delivery partner in Anna Nagar, cannot complete her scheduled 8-hour shift.*
 
-**With Kavacham:**
+**With GigKavacham:**
 
 1. The social disruption feed flags Anna Nagar zones N02, N03, and N04 based on a mock curfew API and local news keyword monitoring.
 2. Priya's policy covers Anna Nagar. The DCS social component registers 1.0, the maximum binary flag for a confirmed curfew.
@@ -127,7 +125,7 @@ Key Pain  : Northeast Monsoon (October to December) costs him 3 to 5 working day
 
 > *November. Diwali pollution combined with vehicular emissions pushes Delhi's AQI to 380 (Hazardous). Zomato delivery partner Arjun in Dwarka cannot safely work outdoors.*
 
-**With Kavacham:**
+**With GigKavacham:**
 
 1. The AQICN API feeds a real-time AQI reading of 380 for Dwarka zone D11.
 2. The DCS environmental component triggers at AQI above 300.
@@ -140,7 +138,7 @@ Key Pain  : Northeast Monsoon (October to December) costs him 3 to 5 working day
 
 > *A worker submits a manual override request claiming a rain disruption in Koramangala on a clear day.*
 
-**Kavacham response:**
+**GigKavacham response:**
 
 1. No automated trigger was generated for that zone. The weather API shows 0mm rainfall; the DCS for the zone reads 0.12.
 2. The manual override request is routed to the Fraud Validator.
@@ -179,7 +177,7 @@ Zone Heat Map  -->  Live DCS Monitor  -->  Claim Pipeline
 
 | Step | Actor | Action | System Response |
 |---|---|---|---|
-| 1 | Worker | Opens Kavacham, enters name, phone, platform, city zone, and declared weekly earnings | Account created; zone risk score fetched |
+| 1 | Worker | Opens GigKavacham, enters name, phone, platform, city zone, and declared weekly earnings | Account created; zone risk score fetched |
 | 2 | System | Runs ML risk scoring on zone, platform, earnings, and seasonal risk | Weekly premium calculated in the Rs 29 to Rs 99 range |
 | 3 | Worker | Reviews premium quote alongside the income sandbox estimate | Informed purchase decision |
 | 4 | Worker | Pays weekly premium via UPI through Razorpay | Policy activated; coverage start time logged |
@@ -196,7 +194,7 @@ Zone Heat Map  -->  Live DCS Monitor  -->  Claim Pipeline
 
 ### Design Principle
 
-Gig workers earn, spend, and plan in weekly cycles. Annual or monthly premiums create an affordability and friction barrier that prevents adoption. Kavacham charges a weekly premium every Sunday night via UPI auto-debit. Workers can pause or renew weekly with no lock-in.
+Gig workers earn, spend, and plan in weekly cycles. Annual or monthly premiums create an affordability and friction barrier that prevents adoption. GigKavacham charges a weekly premium every Sunday night via UPI auto-debit. Workers can pause or renew weekly with no lock-in.
 
 ### Base Premium Tiers
 
@@ -261,7 +259,7 @@ DCS Severity Multiplier:
 
 ### The Disruption Composite Score
 
-Kavacham does not use single-threshold triggers. All active signals are combined into a weighted **Disruption Composite Score (DCS)** computed per delivery zone every 30 minutes:
+GigKavacham does not use single-threshold triggers. All active signals are combined into a weighted **Disruption Composite Score (DCS)** computed per delivery zone every 30 minutes:
 
 ```
 DCS = (0.30 x Rainfall Score)
@@ -319,7 +317,7 @@ During Monsoon Mode:
 
 ### Decision: Progressive Web App — Web-first, Mobile-ready
 
-Kavacham is built as a React-based Progressive Web App (PWA) rather than a native mobile application.
+GigKavacham is built as a React-based Progressive Web App (PWA) rather than a native mobile application.
 
 | Consideration | Web PWA | Native Mobile App |
 |---|---|---|
@@ -399,7 +397,7 @@ claim_features = [
 
 **Model:** Facebook Prophet for time-series forecasting on zone-level weather history
 
-**Worker-facing use:** 24 to 48 hours before a predicted high-DCS day, the worker receives a pre-emptive alert: *"Tomorrow's forecast shows an 80% probability of heavy rain in your zone. Your Kavacham coverage is active."*
+**Worker-facing use:** 24 to 48 hours before a predicted high-DCS day, the worker receives a pre-emptive alert: *"Tomorrow's forecast shows an 80% probability of heavy rain in your zone. Your GigKavacham coverage is active."*
 
 **Insurer-facing use:** The same forecast feeds the Loss Ratio Predictor on the admin dashboard, which estimates next week's total payout liability per zone.
 
@@ -435,7 +433,7 @@ Node.js Backend API (internal consumer)
 
 ## 9. Key Differentiators
 
-The following capabilities distinguish Kavacham from a standard parametric insurance prototype.
+The following capabilities distinguish GigKavacham from a standard parametric insurance prototype.
 
 **Disruption Composite Score**
 No single-threshold trigger system. Five independent signals are combined with calibrated weightings, producing a composite score that is significantly more accurate than binary rain or AQI thresholds alone.
@@ -450,13 +448,13 @@ The insurer admin dashboard renders a Leaflet.js city map with delivery zones ov
 The 7-day weather forecast integration enables pre-event notifications to workers. This builds trust before disruptions occur rather than only responding after them.
 
 **Income Sandbox**
-During onboarding, before any premium is quoted, the worker is shown a personalized estimate: *"Last monsoon season, workers in your zone lost an average of Rs 3,400. Kavacham would have cost Rs 196 over four weeks and returned Rs 3,400."* This directly addresses the affordability skepticism that prevents adoption.
+During onboarding, before any premium is quoted, the worker is shown a personalized estimate: *"Last monsoon season, workers in your zone lost an average of Rs 3,400. GigKavacham would have cost Rs 196 over four weeks and returned Rs 3,400."* This directly addresses the affordability skepticism that prevents adoption.
 
 **Shield Score Loyalty System**
 Workers accumulate a Shield Score based on consecutive weeks covered, claim-free history, and account tenure. Score tiers (Bronze, Silver, Gold, Platinum) unlock progressive premium discounts of up to 20 percent and faster payout SLAs. This reduces adverse selection and improves retention.
 
 **Platform Co-Pay API**
-A documented B2B API endpoint enables delivery platforms such as Zomato or Swiggy to co-subsidize their workers' premiums programmatically. The Swagger UI documents the full endpoint specification. This is Kavacham's primary go-to-market path — platform integration rather than direct-to-worker sales.
+A documented B2B API endpoint enables delivery platforms such as Zomato or Swiggy to co-subsidize their workers' premiums programmatically. The Swagger UI documents the full endpoint specification. This is GigKavacham's primary go-to-market path — platform integration rather than direct-to-worker sales.
 
 **Monsoon Mode**
 The system automatically activates enhanced coverage parameters for monsoon season by city region. The DCS trigger threshold lowers, payout multipliers increase, and workers in high-risk zones receive advance notifications. This demonstrates seasonally-aware product design.
@@ -656,11 +654,11 @@ Advanced features delivered, insurer-side intelligence complete, full submission
 
 | Name | University |
 |---|---|
-| Jasmitha L | <!-- FILL IN: University name --> |
-| Dheeraj I | <!-- FILL IN: University name --> |
-| Sidharth S | <!-- FILL IN: University name --> |
-| Prathamesh N | <!-- FILL IN: University name --> |
-| Arushi J | <!-- FILL IN: University name --> |
+| Jasmitha Lokesh | S.R.M. Institute of Science and Technology
+| Dheeraj Indana | S.R.M. Institute of Science and Technology
+| Sidharth Sasikumar | S.R.M. Institute of Science and Technology
+| Prathamesh Nithyanandan |S.R.M. Institute of Science and Technology
+| Arushi Jain | S.R.M. Institute of Science and Technology
 
 ---
 
