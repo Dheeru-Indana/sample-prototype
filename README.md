@@ -683,6 +683,107 @@ Advanced features delivered, insurer-side intelligence complete, full submission
 
 ---
 
+## Adversarial Defense and Anti-Spoofing Strategy
+
+### The Threat Model
+
+A coordinated fraud syndicate operates fundamentally differently from an individual bad actor.
+Individual fraud is opportunistic — one worker, one false claim. A syndicate is systematic —
+hundreds of workers simultaneously broadcasting fabricated GPS coordinates into a declared
+disruption zone while physically stationary at home. GigKavacham's fraud architecture was
+designed with this threat model in mind from the outset. GPS coordinates are treated as one
+signal among many, never as ground truth.
+
+---
+
+### 1. Differentiating a Genuine Worker from a Spoofer
+
+GPS spoofing changes where a device *claims* to be. It cannot change how a device *behaves*.
+
+A delivery partner genuinely caught in a flood zone exhibits a behavioural signature that a
+stationary person faking their location cannot replicate. GigKavacham's claim fingerprint
+evaluates the following at the moment a claim is generated:
+
+**Motion and sensor coherence.** A genuine worker on a delivery route shows accelerometer
+and gyroscope activity consistent with road movement — vibration from travel, periodic stops,
+speed variance. A spoofed device sitting at home reads as physically stationary regardless of
+the GPS coordinates it broadcasts. The system cross-references GPS-claimed position against
+device motion telemetry. A device reporting a flood-zone coordinate but showing zero motion
+over the prior two hours is immediately flagged.
+
+**Platform activity state.** The most reliable signal is the delivery platform's own data.
+If Swiggy or Zomato's order system shows a worker completing deliveries during the claimed
+disruption window, the disruption cannot have affected their income. A genuinely stranded
+worker shows zero platform activity — no accepted orders, no completed trips. Platform order
+feed integration is the Phase 3 upgrade path; a mock service simulates this signal in the
+current prototype.
+
+**Network and device fingerprint divergence.** GPS spoofing applications introduce
+detectable artefacts. A device may broadcast coordinates placing it in T. Nagar, Chennai,
+while its actual cell tower connection is in a residential suburb 12 kilometres away. The
+system collects cell tower ID, IP geolocation, and Wi-Fi BSSID data alongside the GPS reading.
+Divergence between these independently sourced location signals is a strong spoofing indicator
+that no legitimate weather event can explain.
+
+---
+
+### 2. Detecting a Coordinated Fraud Ring
+
+Individual fraud is caught by per-claim fingerprinting. A syndicate requires population-level
+analysis.
+
+**Claim velocity and spatial clustering.** In a genuine disruption, claims arrive in a
+temporally distributed pattern as the cron cycle runs across the zone. A coordinated ring
+produces a spike — dozens of claims arriving within seconds of the trigger firing, all from
+devices pre-positioned at spoofed coordinates. The system monitors claim arrival rate per zone
+per event. A spike where more than 30 percent of zone claims arrive within a 90-second window
+is flagged as a potential coordinated event.
+
+**Network diversity index.** Genuine workers in a disrupted zone are distributed across
+different streets, cell towers, and network providers. A syndicate operating from a single
+residential cluster will show an anomalously small number of unique network identifiers across
+many claims. The system computes a network diversity score per event. Low diversity is a
+syndicate signal.
+
+**Cross-event identity graph.** Workers who appear together across multiple flagged events —
+same network subnet, same timing spike, same device behaviour signature — are linked in a
+fraud ring graph. A worker appearing in three or more flagged events accumulates a Ring Score
+distinct from their individual claim score. This catches ring members who individually appear
+borderline but collectively expose the coordinated pattern.
+
+**Earnings-to-claim ratio anomaly.** Workers who declare low weekly earnings during
+onboarding but consistently claim maximum disrupted hours on every trigger event are
+statistically anomalous. The Isolation Forest model is trained to flag this behavioural
+mismatch as a risk indicator independent of GPS data.
+
+---
+
+### 3. Handling Flagged Claims Without Penalising Honest Workers
+
+This is the most operationally critical design decision in the fraud architecture. An
+overly aggressive filter that incorrectly rejects legitimate claims destroys worker trust
+faster than any syndicate can drain the liquidity pool. GigKavacham uses a tiered response
+model rather than a binary approve-or-reject decision.
+
+| Fraud Score | Tier | Response | Worker Experience |
+|---|---|---|---|
+| Below 0.30 | Auto-approved | Payout initiates within 5 minutes | No friction |
+| 0.30 – 0.55 | Approved with monitoring | Payout proceeds; claim tagged for passive review | No difference |
+| 0.55 – 0.75 | 2-hour automated review | Secondary checks run: cell tower, platform activity, network clustering. Two of three clean = auto-approved | WhatsApp: "Verifying your claim due to network conditions. You will hear from us within 2 hours." |
+| Above 0.75 | Manual insurer review | Claim enters fraud queue with full fingerprint data | Shield Score unaffected until rejection confirmed |
+
+**Shield Score protection for honest workers.** A single flagged claim that is subsequently
+approved carries zero Shield Score penalty. Only confirmed fraudulent rejections are penalised.
+Workers in high-risk zones who file more claims than average are protected by a zone-adjusted
+expected claim rate baseline — a T. Nagar worker filing four claims in October is not
+anomalous. The same rate in a low-risk zone in February is.
+
+**The design principle.** The cost of wrongly denying a legitimate claim to a genuinely
+stranded worker is higher than the cost of a delayed payout to a fraudster. GigKavacham's tiered
+model ensures honest workers are protected by default, coordinated fraud is caught at the
+population level, and the platform never becomes adversarial toward the people it exists to
+protect.
+
 ## License
 
 This project was developed for Guidewire DEVTrails 2026. All rights reserved by the team.
