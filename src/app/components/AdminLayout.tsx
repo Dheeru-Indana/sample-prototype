@@ -10,20 +10,19 @@ import { supabase } from '../lib/supabaseClient';
 export function AdminLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { setUserData } = useApp();
+  const { logout } = useApp();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
   const navItems = [
-    { path: '/admin/overview', label: 'Overview', icon: LayoutDashboard },
-    { path: '/admin/heat-map', label: 'Heat Map', icon: Map },
+    { label: 'Overview', icon: LayoutDashboard, path: '/admin/dashboard' },
+    { label: 'Live Map', icon: Map, path: '/admin/heat-map' },
     { path: '/admin/claims-pipeline', label: 'Claims', icon: FileText },
     { path: '/admin/fraud-review', label: 'Fraud Review', icon: AlertTriangle },
     { path: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
   ];
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
-    setUserData(null);
+    await logout();
     navigate('/');
   };
 
@@ -53,7 +52,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
             return (
               <Button
-                key={item.path}
+                key={item.label}
                 variant={isActive ? 'secondary' : 'ghost'}
                 onClick={() => navigate(item.path)}
                 className={cn(
@@ -66,6 +65,15 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               </Button>
             );
           })}
+          
+          <div className="mt-8 border-t border-slate-800 pt-6">
+            <button 
+              onClick={() => navigate('/')} 
+              className="flex items-center gap-2 text-slate-400 hover:text-red-400 text-sm transition-colors w-full px-4 py-3 rounded-xl hover:bg-slate-800/50 font-medium"
+            >
+              ← Exit Admin
+            </button>
+          </div>
         </nav>
 
         {/* Back to App & Logout */}

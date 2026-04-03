@@ -5,7 +5,8 @@ import { Switch } from '../../components/ui/switch';
 import { ArrowLeft, Shield, CheckCircle2, CreditCard, Pause, Play, FileText, Activity, X, AlertTriangle, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
-import { PLANS, ZONES } from '../../lib/mock-data';
+import { ZONES } from '../../lib/mock-data';
+import { PLANS } from '../../../constants/plans';
 import { toast } from 'sonner';
 import { calculateRisk } from '../../services/riskEngine';
 import { calculatePremium } from '../../services/pricingEngine';
@@ -15,7 +16,7 @@ export default function PolicyManagement() {
   const { userData, setUserData, policies, pausePolicy, resumePolicy, cancelPolicy } = useApp();
   
   const activePolicy = policies[policies.length - 1];
-  const selectedPlan = PLANS.find((p) => p.id === activePolicy?.planId || p.id === userData?.selectedPlan);
+  const selectedPlan = PLANS.find((p) => p.id === activePolicy?.plan_id || p.id === userData?.selectedPlan);
   const isPaused = activePolicy?.status === 'paused';
   const isCancelled = activePolicy?.status === 'cancelled';
 

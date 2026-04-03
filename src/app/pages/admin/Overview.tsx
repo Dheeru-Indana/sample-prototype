@@ -9,6 +9,7 @@ import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
+import { supabase } from '../../lib/supabaseClient';
 
 export default function AdminOverview() {
   const { setDisruptionState } = useApp();
@@ -16,6 +17,25 @@ export default function AdminOverview() {
 
   const [isSimulating, setIsSimulating] = useState(false);
   const [policiesChecked, setPoliciesChecked] = useState(0);
+  const [stats, setStats] = useState(ADMIN_STATS);
+  
+  // Natively pull operational SQL bounds avoiding strict mock data arrays
+  useState(() => {
+    async function fetchLiveOps() {
+      const { count: policyCount } = await supabase.from('policies').select('*', { count: 'exact', head: true }).eq('status', 'active');
+      const { count: userCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
+      const { data: payouts } = await supabase.from('payouts').select('amount').eq('status', 'Credited');
+      const payoutSum = payouts?.reduce((acc, curr) => acc + curr.amount, 0) || 0;
+      
+      setStats(prev => ({
+        ...prev,
+        activePolicies: policyCount || userCount || prev.activePolicies,
+        totalPayouts: payoutSum > 0 ? payoutSum : prev.totalPayouts,
+        claimsToday: payouts ? payouts.length : prev.claimsToday
+      }));
+    }
+    fetchLiveOps();
+  });
 
   const handleSimulate = (type: 'success' | 'fraud_fail' | 'payout_fail') => {
     setIsSimulating(true);
@@ -36,7 +56,8 @@ export default function AdminOverview() {
              rainfall: type === 'success' ? 5 : 65,
              aqi: type === 'success' ? 420 : 85,
              orderDrop: 45,
-             simulationType: type
+             simulationType: type,
+             insight: 'Supervised Disruption Simulation'
          });
          toast.success('Simulation triggered! Check Worker App Live View.');
       }
@@ -63,7 +84,7 @@ export default function AdminOverview() {
           >
             <KPICard
               title="Active Policies"
-              value={ADMIN_STATS.activePolicies.toLocaleString('en-IN')}
+              value={stats.activePolicies.toLocaleString('en-IN')}
               icon={<Users className="w-6 h-6" />}
               trend="+12.5%"
               trendUp={true}
@@ -78,7 +99,7 @@ export default function AdminOverview() {
           >
             <KPICard
               title="Claims Today"
-              value={ADMIN_STATS.claimsToday.toLocaleString('en-IN')}
+              value={stats.claimsToday.toLocaleString('en-IN')}
               icon={<Activity className="w-6 h-6" />}
               trend="+8.3%"
               trendUp={true}
@@ -93,7 +114,7 @@ export default function AdminOverview() {
           >
             <KPICard
               title="Total Payouts"
-              value={`₹${(ADMIN_STATS.totalPayouts / 100000).toFixed(1)}L`}
+              value={`₹${(stats.totalPayouts / 100000).toFixed(1)}L`}
               icon={<IndianRupee className="w-6 h-6" />}
               trend="+15.2%"
               trendUp={true}
@@ -108,7 +129,7 @@ export default function AdminOverview() {
           >
             <KPICard
               title="Loss Ratio"
-              value={`${(ADMIN_STATS.lossRatio * 100).toFixed(0)}%`}
+              value={`${(stats.lossRatio * 100).toFixed(0)}%`}
               icon={<AlertCircle className="w-6 h-6" />}
               trend="-3.2%"
               trendUp={false}

@@ -1,43 +1,222 @@
-import { useState, useEffect } from 'react';
+/*
+-- alter table profiles add column if not exists phone text;
+-- alter table profiles add column if not exists platform_type text;
+-- alter table profiles add column if not exists city text;
+-- alter table profiles add column if not exists pincode text;
+-- alter table profiles add column if not exists zone text;
+-- alter table profiles add column if not exists weekly_earnings numeric;
+-- alter table profiles add column if not exists upi_id text;
+-- alter table profiles add column if not exists city_tier text;
+-- alter table profiles add column if not exists shield_score integer default 75;
+*/
+
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
-import { ArrowLeft, Mail, ShieldCheck, Lock, LogIn, UserPlus, User } from 'lucide-react';
+import { ArrowLeft, Mail, ShieldCheck, Lock, LogIn, UserPlus, User, Phone, MapPin, Wallet, CreditCard, ChevronDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { supabase } from '../../lib/supabaseClient';
+import { useApp } from '../../context/AppContext';
 
-const withTimeoutObj = async <T,>(promise: PromiseLike<T>, ms: number, errorMsg = "Request Timed Out"): Promise<any> => {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ error: { message: errorMsg } }), ms);
-    Promise.resolve(promise)
-      .then(val => { clearTimeout(timer); resolve(val); })
-      .catch(err => { clearTimeout(timer); resolve({ error: err }); });
-  });
-};
+const PLATFORM_OPTIONS = [
+  'Delivery Partner', 
+  'Grocery Rider', 
+  'Last-Mile Logistics', 
+  'Gig Driver', 
+  'Domestic Worker', 
+  'Construction Worker', 
+  'Other'
+];
 
 export default function PhoneInput() {
   const navigate = useNavigate();
-  const [nameInput, setNameInput] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const { login, signup } = useApp();
+  
   const [isLoginMode, setIsLoginMode] = useState(true);
   const [isWorking, setIsWorking] = useState(false);
 
-  const validateInput = () => {
-    if (!isLoginMode) {
-      if (!nameInput || nameInput.trim().length < 2) {
-        toast.error('Please enter your full name');
-        return false;
-      }
+  // Common Fields
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  // Extended Registration Fields
+  const [nameInput, setNameInput] = useState('');
+  const [phone, setPhone] = useState('');
+  const [platformType, setPlatformType] = useState('Delivery Partner');
+  const [city, setCity] = useState('');
+  const [pincode, setPincode] = useState('');
+  const [zone, setZone] = useState('');
+  const [weeklyEarnings, setWeeklyEarnings] = useState('');
+  const [upiId, setUpiId] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const [locationSuccess, setLocationSuccess] = useState(false);
+  const [computedCityTier, setComputedCityTier] = useState('');
+  const [detectedLocationLabel, setDetectedLocationLabel] = useState('');
+
+  const determineCityTier = (pin: string) => {
+    if (!pin) return '';
+    const firstDigit = pin.charAt(0);
+    if (['1', '4', '5', '6'].includes(firstDigit)) return 'Tier 1';
+    if (['2', '3'].includes(firstDigit)) return 'Tier 2';
+    if (firstDigit === '7') return 'Tier 3';
+    return 'Tier 4 / Rural';
+  };
+
+  const handleDetectLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError('Geolocation is not supported by your browser.');
+      return;
     }
+
+    setLocationLoading(true);
+    setLocationError('');
+    setLocationSuccess(false);
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+
+        try {
+          const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`,
+            {
+              headers: {
+                'Accept-Language': 'en',
+                'User-Agent': 'GigKavacham/1.0'
+              }
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error('Nominatim request failed');
+          }
+
+          const data = await response.json();
+          const address = data.address;
+
+          const detectedCity =
+            address.city ||
+            address.town ||
+            address.municipality ||
+            address.district ||
+            address.county ||
+            address.state_district ||
+            '';
+
+          const detectedPincode = address.postcode || '';
+
+          const detectedZone =
+            address.suburb ||
+            address.neighbourhood ||
+            address.quarter ||
+            address.residential ||
+            address.village ||
+            address.hamlet ||
+            address.road ||
+            '';
+
+          const detectedState = address.state || '';
+
+          setCity((prev) => detectedCity || prev);
+          setPincode((prev) => detectedPincode || prev);
+          setZone((prev) => detectedZone || prev);
+
+          if (detectedPincode) {
+            const tier = determineCityTier(detectedPincode);
+            setComputedCityTier(tier);
+          }
+
+          const detectedLabel = [detectedZone, detectedCity, detectedState, detectedPincode]
+            .filter(Boolean)
+            .join(', ');
+
+          setDetectedLocationLabel(detectedLabel);
+          setLocationSuccess(true);
+          setLocationError('');
+        } catch (err) {
+          setLocationError('Could not fetch location details. Please fill in manually.');
+        } finally {
+          setLocationLoading(false);
+        }
+      },
+      (error) => {
+        setLocationLoading(false);
+        if (error.code === 1) {
+          setLocationError('Location access denied. Please allow location permission or enter your city manually.');
+        } else if (error.code === 2) {
+          setLocationError('Location unavailable. Please enter your city manually.');
+        } else {
+          setLocationError('Location request timed out. Please enter manually.');
+        }
+      },
+      {
+        timeout: 10000,
+        maximumAge: 60000,
+        enableHighAccuracy: false
+      }
+    );
+  };
+
+  const validateInput = () => {
     if (!email || !/\S+@\S+\.\S+/.test(email)) {
       toast.error('Please enter a valid email address');
       return false;
     }
-    if (!password || password.length < 6) {
-      toast.error('Password must be at least 6 characters');
+
+    if (isLoginMode) {
+      if (!password) {
+        toast.error('Password is required');
+        return false;
+      }
+      return true;
+    }
+
+    // Registration Validations
+    if (!nameInput || nameInput.trim().length < 2) {
+      toast.error('Please enter your full name');
       return false;
     }
+    if (!phone || !/^\d{10}$/.test(phone)) {
+      toast.error('Phone number must be exactly 10 digits');
+      return false;
+    }
+    if (!platformType) {
+      toast.error('Please select a platform type');
+      return false;
+    }
+    if (!city || city.trim().length < 2) {
+      toast.error('Please enter your city');
+      return false;
+    }
+    if (!pincode || !/^\d{6}$/.test(pincode)) {
+      toast.error('Pincode must be exactly 6 digits');
+      return false;
+    }
+    if (!weeklyEarnings || isNaN(Number(weeklyEarnings)) || Number(weeklyEarnings) <= 0) {
+      toast.error('Please enter valid numerical weekly earnings');
+      return false;
+    }
+    if (!upiId || !/.+@.+/.test(upiId)) {
+      toast.error('Please enter a valid UPI ID (e.g., name@bank)');
+      return false;
+    }
+    if (!password || password.length < 8) {
+      toast.error('Password must be at least 8 characters');
+      return false;
+    }
+    if (password !== confirmPassword) {
+      toast.error('Passwords do not match');
+      return false;
+    }
+    if (!termsAccepted) {
+      toast.error('You must accept the Terms and Conditions');
+      return false;
+    }
+    
     return true;
   };
 
@@ -48,77 +227,43 @@ export default function PhoneInput() {
     setIsWorking(true);
     
     try {
-      console.log(`[AUTH] Initiating ${isLoginMode ? 'Login' : 'Registration'} sequence for: ${email}`);
-      
       if (isLoginMode) {
-        const { data, error } = await withTimeoutObj(
-           supabase.auth.signInWithPassword({ email, password }),
-           12000,
-           "Login request timed out due to network latency."
-        );
-        console.log('[AUTH] Login Response:', { data, error });
+        const { error } = await login(email, password);
         
         if (error) {
-           console.error('[AUTH] Login Error:', error);
-           toast.error(error.message);
+           toast.error(error.message || "Invalid email or password");
            setIsWorking(false);
            return;
         }
+        
         toast.success("Successfully authenticated");
         navigate('/dashboard');
       } else {
-        const { data, error } = await withTimeoutObj(
-           supabase.auth.signUp({ 
-             email, 
-             password,
-             options: { data: { full_name: nameInput.trim() } }
-           }),
-           12000,
-           "Registration request timed out due to network latency."
-        );
+        const city_tier = determineCityTier(pincode);
+        const payload = {
+          full_name: nameInput.trim(),
+          phone,
+          platform_type: platformType,
+          city: city.trim(),
+          pincode,
+          zone: zone.trim(),
+          weekly_earnings: Number(weeklyEarnings),
+          upi_id: upiId.trim(),
+          city_tier: computedCityTier || determineCityTier(pincode)
+        };
+
+        const { error } = await signup(email, password, payload);
         
-        console.log('[AUTH] Signup Action Response:', { data, error });
         if (error) {
-          if (error.message?.toLowerCase().includes('already registered') || error.message?.toLowerCase().includes('user already exists')) {
-            toast.error("Account already exists. Please login.");
-            setIsLoginMode(true);
-          } else {
-            console.error('[AUTH] Registration Explicit Error:', error);
-            toast.error(error.message);
-          }
+          toast.error(error.message);
           setIsWorking(false);
           return;
-        } else {
-          console.log('[AUTH] Registration Success! Executing Profile insertion.');
-          
-          if (data?.user) {
-            const newProfile = {
-                id: data.user.id,
-                email: data.user.email,
-                name: nameInput.trim()
-            };
-            console.log('[AUTH] Attempting Profile Insert Payload:', newProfile);
-            
-            const { error: profileError } = await withTimeoutObj(
-               supabase.from('profiles').insert(newProfile),
-               8000,
-               "Profile data transfer timed out remotely."
-            );
-            
-            if (profileError) {
-                console.error("[AUTH] Profile Insertion Blocked:", profileError);
-                toast.warning("Account created, but profile data synchronization failed. Please update your profile later.");
-            } else {
-                console.log("[AUTH] Successfully seeded remote Profile DB!");
-            }
-          }
-          
-          toast.success("Registration complete! Welcome.");
-          navigate('/onboarding/details');
         }
+        
+        toast.success("Registration complete! Welcome.");
+        navigate('/dashboard');
       }
     } catch (err: any) {
-      console.error("[AUTH] Fatal Native UI Exception:", err);
       toast.error(err.message || 'Client service temporarily unavailable');
     } finally {
       setIsWorking(false);
@@ -127,71 +272,34 @@ export default function PhoneInput() {
 
   const handleDemoMode = async () => {
     try {
-      console.log("[AUTH] Initiating explicit Demo Mode authentication");
-      setEmail('test@gig.com');
-      setPassword('123456');
-      toast.info("Demo credentials loaded. Attempting Auto-login...");
       setIsWorking(true);
+      const demoEmail = 'test@gig.com';
+      const demoPass = '123456';
+      setEmail(demoEmail);
+      setPassword(demoPass);
       
-      let { data, error } = await withTimeoutObj(
-         supabase.auth.signInWithPassword({ email: 'test@gig.com', password: '123456' }),
-         10000,
-         "Demo Auth Timeout."
-      );
-      console.log('[AUTH] Demo Primary Auth Response:', { data, error });
+      const { error } = await login(demoEmail, demoPass);
       
-      if (error && (error.message?.toLowerCase().includes('invalid login credentials') || error.message?.toLowerCase().includes('invalid credentials'))) {
-         console.warn("[AUTH] Demo record absent. Auto-provisioning generic structural demo payload...");
-         
-         const { error: signUpError, data: signUpData } = await withTimeoutObj(
-            supabase.auth.signUp({
-              email: 'test@gig.com', password: '123456', options: { data: { full_name: 'Demo Worker' } }
-            }),
-            10000,
-            "Demo Auto-Registration Timeout."
-         );
-         console.log('[AUTH] Demo Auto-Registration Response:', { signUpData, signUpError });
-         
-         if (signUpError && !signUpError.message?.toLowerCase().includes('already registered')) {
-             toast.error("Demo auto-provisioning failed: " + signUpError.message);
-             return;
-         }
-
-         if (signUpData?.user) {
-             const newProfile = { id: signUpData.user.id, email: 'test@gig.com', name: 'Demo Worker' };
-             console.log('[AUTH] Demo Profile Insert Attempt:', newProfile);
-             await withTimeoutObj(supabase.from('profiles').insert(newProfile).select('*').single(), 8000);
-         }
-         
-         const { error: finalError } = await withTimeoutObj(supabase.auth.signInWithPassword({ email: 'test@gig.com', password: '123456' }), 8000);
-         if (finalError) {
-             toast.error("Network validation locked out demo context. Ensure API nodes are active.");
-             return;
-         }
-      } else if (error) {
-         toast.error("Login verification barrier: " + error.message);
+      if (error) {
+         toast.error("Demo account is currently unavailable");
          return;
       }
       
-      console.log("[AUTH] Demo Setup Validated. Initiating Redirect.");
       toast.success("Authenticating Demo Context.");
       navigate('/dashboard');
     } catch (err: any) {
-      console.error("[AUTH] Fatal Demo Auth Exception:", err);
-      toast.error(err?.message || "Service temporarily unavailable.");
+      toast.error("Demo account is currently unavailable");
     } finally {
       setIsWorking(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-background relative flex flex-col justify-center overflow-hidden">
-      {/* Premium Background Elements */}
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-primary/20 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-accent/20 rounded-full blur-[120px] pointer-events-none" />
+    <div className="min-h-screen bg-background relative flex flex-col justify-center overflow-hidden py-12">
+      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-primary/20 rounded-full blur-[120px] pointer-events-none fixed" />
+      <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-accent/20 rounded-full blur-[120px] pointer-events-none fixed" />
 
-      {/* Header */}
-      <div className="absolute top-0 left-0 w-full p-6 flex justify-between items-center z-10">
+      <div className="absolute top-0 left-0 w-full p-6 flex justify-between items-center z-10 fixed">
         <Button
           variant="ghost"
           size="icon"
@@ -202,23 +310,20 @@ export default function PhoneInput() {
         </Button>
         <div className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 border border-primary/20 rounded-full">
           <ShieldCheck className="w-4 h-4 text-primary" />
-          <span className="text-xs font-semibold text-primary tracking-wide">SECURE LOGIN</span>
+          <span className="text-xs font-semibold text-primary tracking-wide">SECURE ACCESS</span>
         </div>
       </div>
 
-      {/* Content */}
-      <div className="flex flex-col items-center justify-center p-6 z-10">
+      <div className="flex flex-col items-center justify-center px-4 w-full z-10 mt-16">
         <motion.div
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
-          className="w-full max-w-md bg-card/60 backdrop-blur-xl border border-white/10 p-8 rounded-[2rem] shadow-2xl space-y-8 relative overflow-hidden"
+          className={`w-full ${isLoginMode ? 'max-w-md' : 'max-w-2xl'} bg-card/60 backdrop-blur-xl border border-white/10 p-8 rounded-[2rem] shadow-2xl relative overflow-hidden transition-all duration-300`}
         >
-          {/* Subtle inner glow */}
           <div className="absolute inset-0 bg-gradient-to-tr from-white/5 to-transparent pointer-events-none" />
 
-          {/* Icon & Title */}
-          <div className="relative text-center space-y-4">
+          <div className="relative text-center space-y-4 mb-8">
             <div className="mx-auto w-16 h-16 bg-gradient-to-br from-primary to-primary/60 rounded-2xl flex items-center justify-center shadow-lg shadow-primary/30">
               <Mail className="w-8 h-8 text-primary-foreground" />
             </div>
@@ -227,7 +332,7 @@ export default function PhoneInput() {
                 {isLoginMode ? "Welcome back" : "Create Account"}
               </h2>
               <p className="text-muted-foreground text-sm">
-                Enter your Email to access GigKavacham securely
+                {isLoginMode ? "Enter your Email to access GigKavacham securely" : "Complete your profile below to secure your income"}
               </p>
             </div>
           </div>
@@ -241,46 +346,23 @@ export default function PhoneInput() {
               className="space-y-6 relative"
               onSubmit={handleAuth}
             >
-              <div className="space-y-4">
-                  <AnimatePresence>
-                    {!isLoginMode && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                        animate={{ opacity: 1, height: 'auto', overflow: 'visible' }}
-                        exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                      >
-                        <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 focus-within:bg-muted/50 transition-all mb-4">
-                          <div className="pl-4 pr-3 py-2 border-r border-white/10 flex items-center justify-center">
-                            <User className="w-5 h-5 text-muted-foreground" />
-                          </div>
-                          <input
-                            type="text"
-                            placeholder="Full Name"
-                            value={nameInput}
-                            onChange={(e) => setNameInput(e.target.value)}
-                            className="flex-1 bg-transparent border-0 text-base font-medium placeholder:text-muted-foreground/40 focus:outline-none focus:ring-0 px-2"
-                            disabled={isWorking}
-                          />
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 focus-within:bg-muted/50 transition-all">
+              {isLoginMode ? (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
                     <div className="pl-4 pr-3 py-2 border-r border-white/10 flex items-center justify-center">
                       <Mail className="w-5 h-5 text-muted-foreground" />
                     </div>
                     <input
                       type="email"
-                      placeholder="worker@example.com"
+                      placeholder="Email Address"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="flex-1 bg-transparent border-0 text-base font-medium placeholder:text-muted-foreground/40 focus:outline-none focus:ring-0 px-2"
+                      className="flex-1 bg-transparent border-0 text-base font-medium placeholder:text-muted-foreground/40 focus:outline-none px-2"
                       disabled={isWorking}
                     />
                   </div>
 
-                  <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 focus-within:bg-muted/50 transition-all">
+                  <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
                     <div className="pl-4 pr-3 py-2 border-r border-white/10 flex items-center justify-center">
                       <Lock className="w-5 h-5 text-muted-foreground" />
                     </div>
@@ -289,45 +371,156 @@ export default function PhoneInput() {
                       placeholder="••••••••"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="flex-1 bg-transparent border-0 text-lg font-medium tracking-widest placeholder:tracking-normal placeholder:text-muted-foreground/40 focus:outline-none focus:ring-0 px-2"
+                      className="flex-1 bg-transparent border-0 text-lg font-medium tracking-widest placeholder:tracking-normal placeholder:text-muted-foreground/40 focus:outline-none px-2"
                       disabled={isWorking}
                     />
                   </div>
-              </div>
-
-              <div className="space-y-3 pt-2">
-                <Button
-                  type="submit"
-                  size="lg"
-                  className="w-full h-14 rounded-xl text-base font-semibold group"
-                  disabled={isWorking}
-                >
-                  {isWorking ? (
-                    <div className="flex items-center gap-2">
-                        <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-                        Authenticating...
-                    </div>
-                  ) : (
-                    <>
-                      {isLoginMode ? "Secure Login" : "Create Safe Account"}
-                      {isLoginMode ? <LogIn className="w-4 h-4 ml-2 group-hover:translate-x-1" /> : <UserPlus className="w-4 h-4 ml-2 group-hover:scale-110" />}
-                    </>
-                  )}
-                </Button>
-
-                <Button
-                  type="button"
-                  onClick={handleDemoMode}
-                  variant="outline"
-                  className="w-full h-12 rounded-xl text-sm font-semibold bg-accent/5 border-accent/20 hover:bg-accent/10 hover:text-accent-foreground text-accent"
-                  disabled={isWorking}
-                >
-                  Use Demo Account
-                </Button>
-                <div className="text-center w-full block">
-                   <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1 text-center">Use demo account for quick access</p>
+                  
+                  <div className="pt-2 space-y-3">
+                    <Button type="submit" size="lg" className="w-full h-14 rounded-xl text-base font-semibold group" disabled={isWorking}>
+                      {isWorking ? <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin flex items-center justify-center mx-auto" /> : <>Secure Login <LogIn className="w-4 h-4 ml-2 group-hover:translate-x-1" /></>}
+                    </Button>
+                    <Button type="button" onClick={handleDemoMode} variant="outline" className="w-full h-12 rounded-xl text-sm font-semibold bg-accent/5 border-accent/20 text-accent" disabled={isWorking}>
+                      Use Demo Account
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Full Name *</label>
+                       <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
+                         <div className="pl-3 pr-2 py-1.5 border-r border-white/10"><User className="w-4 h-4 text-muted-foreground" /></div>
+                         <input type="text" placeholder="Ravi Kumar" value={nameInput} onChange={(e) => setNameInput(e.target.value)} className="flex-1 bg-transparent border-0 text-sm font-medium focus:outline-none px-2" disabled={isWorking}/>
+                       </div>
+                    </div>
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Phone Number *</label>
+                       <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
+                         <div className="pl-3 pr-2 py-1.5 border-r border-white/10"><Phone className="w-4 h-4 text-muted-foreground" /></div>
+                         <input type="tel" maxLength={10} placeholder="9876543210" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} className="flex-1 bg-transparent border-0 text-sm font-medium focus:outline-none px-2" disabled={isWorking}/>
+                       </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Email Address *</label>
+                       <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
+                         <div className="pl-3 pr-2 py-1.5 border-r border-white/10"><Mail className="w-4 h-4 text-muted-foreground" /></div>
+                         <input type="email" placeholder="worker@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="flex-1 bg-transparent border-0 text-sm font-medium focus:outline-none px-2" disabled={isWorking}/>
+                       </div>
+                    </div>
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Platform Type *</label>
+                       <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-xl focus-within:ring-2 focus-within:ring-primary/50 transition-all relative">
+                         <select value={platformType} onChange={(e) => setPlatformType(e.target.value)} className="flex-1 bg-transparent border-0 text-sm font-medium focus:outline-none px-2 appearance-none z-10 cursor-pointer" disabled={isWorking}>
+                           {PLATFORM_OPTIONS.map(opt => <option key={opt} value={opt} className="bg-card">{opt}</option>)}
+                         </select>
+                         <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-4 z-0 pointer-events-none" />
+                       </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="space-y-1.5 flex flex-col">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">City *</label>
+                       <div className="flex items-center gap-2 p-2 bg-muted/30 border border-white/5 rounded-xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
+                         <div className="pl-2 pr-2 py-1.5 border-r border-white/10"><MapPin className="w-4 h-4 text-muted-foreground" /></div>
+                         <input type="text" placeholder="Mumbai" value={city} onChange={(e) => {
+                           setCity(e.target.value);
+                           setLocationError('');
+                           setLocationSuccess(false);
+                           setDetectedLocationLabel('');
+                         }} className="w-full bg-transparent border-0 text-sm font-medium focus:outline-none px-1" disabled={isWorking}/>
+                       </div>
+                       <button type="button" onClick={handleDetectLocation} disabled={locationLoading || isWorking} className="flex items-center gap-2 text-indigo-600 hover:text-indigo-700 text-sm font-medium transition-colors mt-1 px-1 mt-2">
+                         <MapPin className="w-4 h-4" /> Detect My Location
+                       </button>
+                       {locationLoading && (
+                         <p className="text-xs text-indigo-500 mt-1 flex items-center gap-1 px-1">
+                           <span className="animate-spin inline-block w-3 h-3 border border-indigo-400 border-t-transparent rounded-full" />
+                           Detecting your location...
+                         </p>
+                       )}
+                       {locationError && !locationLoading && (
+                         <p className="text-xs text-red-500 mt-1 px-1">{locationError}</p>
+                       )}
+                       {locationSuccess && detectedLocationLabel && !locationLoading && (
+                         <p className="text-xs text-slate-500 mt-1 px-1">
+                           📍 {detectedLocationLabel}
+                         </p>
+                       )}
+                    </div>
+                    <div className="space-y-1.5">
+                       <div className="flex justify-between items-center px-1">
+                          <label className="text-xs font-semibold text-muted-foreground tracking-wide">Pincode *</label>
+                          {computedCityTier && (
+                             <span className="text-[10px] bg-indigo-500/20 text-indigo-400 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">{computedCityTier}</span>
+                          )}
+                       </div>
+                       <input type="text" maxLength={6} placeholder="400001" value={pincode} onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, ''); 
+                          setPincode(val); 
+                          setLocationError('');
+                          setLocationSuccess(false);
+                          setDetectedLocationLabel('');
+                          if(val.length === 6) setComputedCityTier(determineCityTier(val)); 
+                          else setComputedCityTier('');
+                       }} className="w-full h-[38px] mt-[1px] bg-muted/30 border border-white/5 text-sm font-medium focus:outline-none px-4 rounded-xl focus:ring-2 focus:ring-primary/50 transition-all" disabled={isWorking}/>
+                    </div>
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Area / Locality</label>
+                       <input type="text" placeholder="Andheri East" value={zone} onChange={(e) => {
+                         setZone(e.target.value);
+                         setLocationError('');
+                         setLocationSuccess(false);
+                         setDetectedLocationLabel('');
+                       }} className="w-full h-[38px] mt-[1px] bg-muted/30 border border-white/5 text-sm font-medium focus:outline-none px-4 rounded-xl focus:ring-2 focus:ring-primary/50 transition-all" disabled={isWorking}/>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Approximate Weekly Earnings (₹) *</label>
+                       <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
+                         <div className="pl-3 pr-2 py-1.5 border-r border-white/10"><Wallet className="w-4 h-4 text-muted-foreground" /></div>
+                         <input type="text" placeholder="5000" value={weeklyEarnings} onChange={(e) => setWeeklyEarnings(e.target.value.replace(/\D/g, ''))} className="flex-1 bg-transparent border-0 text-sm font-medium focus:outline-none px-2" disabled={isWorking}/>
+                       </div>
+                    </div>
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">UPI ID for Payouts *</label>
+                       <div className="flex items-center gap-3 p-2 bg-muted/30 border border-white/5 rounded-xl focus-within:ring-2 focus-within:ring-primary/50 transition-all">
+                         <div className="pl-3 pr-2 py-1.5 border-r border-white/10"><CreditCard className="w-4 h-4 text-muted-foreground" /></div>
+                         <input type="text" placeholder="name@bank" value={upiId} onChange={(e) => setUpiId(e.target.value)} className="flex-1 bg-transparent border-0 text-sm font-medium focus:outline-none px-2" disabled={isWorking}/>
+                       </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-border">
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Password *</label>
+                       <input type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full h-[42px] bg-muted/30 border border-white/5 tracking-widest placeholder:tracking-normal text-sm font-medium focus:outline-none px-4 rounded-xl focus:ring-2 focus:ring-primary/50 transition-all" disabled={isWorking}/>
+                    </div>
+                    <div className="space-y-1.5">
+                       <label className="text-xs font-semibold text-muted-foreground tracking-wide px-1">Confirm Password *</label>
+                       <input type="password" placeholder="••••••••" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="w-full h-[42px] bg-muted/30 border border-white/5 tracking-widest placeholder:tracking-normal text-sm font-medium focus:outline-none px-4 rounded-xl focus:ring-2 focus:ring-primary/50 transition-all" disabled={isWorking}/>
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center gap-3 pt-2">
+                     <input type="checkbox" id="terms" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} className="w-4 h-4 rounded-md border-muted/50 bg-background/50 accent-primary focus:ring-primary/30" disabled={isWorking}/>
+                     <label htmlFor="terms" className="text-xs text-muted-foreground cursor-pointer">I agree to the Terms and Conditions and Consent to Data Verification.</label>
+                  </div>
+
+                  <div className="pt-2">
+                    <Button type="submit" size="lg" className="w-full h-14 rounded-xl text-base font-semibold group" disabled={isWorking}>
+                      {isWorking ? <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin mx-auto" /> : <>Create Account <UserPlus className="w-4 h-4 ml-2 group-hover:scale-110" /></>}
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               <div className="text-center pt-2">
                 <button

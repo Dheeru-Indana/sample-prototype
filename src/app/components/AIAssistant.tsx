@@ -18,12 +18,13 @@ export function AIAssistant() {
   const getDynamicQA = () => {
     const cityName = userData?.city ? userData.city.charAt(0).toUpperCase() + userData.city.slice(1) : 'your current location';
     const activePolicy = policies[policies.length - 1];
+    const mono = (val: any) => `<span style="font-family: 'JetBrains Mono', monospace; font-weight: bold; letter-spacing: -0.02em;">${val}</span>`;
     
     return [
-      { category: "policy", keywords: ['cancel', 'modify', 'policy', 'term', 'renewal', 'coverage'], a: `Your GigKavacham policy provides deterministic coverage. Currently, you are protected under the ${userData?.selectedPlan?.toUpperCase() || 'STANDARD'} plan. You can modify basic details or cancel from the 'Policy Control' command center.` },
-      { category: "claims", keywords: ['payout', 'claim', 'settlement', 'money', 'receive', 'trigger'], a: `Payouts trigger when weather APIs report extreme conditions matching policy thresholds. There are zero manual human approvals. In ${cityName}, your active policy max payout is ₹${activePolicy?.coverage || 5000}. If DCS reaches 80, the blockchain releases funds instantly.` },
-      { category: "pricing", keywords: ['premium', 'price', 'cost', 'pay', 'monthly', 'fee'], a: `Your premium is priced dynamically using your City Tier (${userData?.cityTier || 3}), Zone risk profile, and Safety Score. Because you operate in ${userData?.district || 'a high-demand zone'}, we apply specific $+/- factors. You can view the exact breakdown of your premium on the Plan Selection page.` },
-      { category: "risk", keywords: ['dcs', 'risk', 'disruption', 'score', 'condition', 'aqi', 'rainfall'], a: `DCS stands for Disruption Condition Score. It's a real-time index (0-100). Right now, your local telemetry (${cityName}) indicates a DCS of ${disruptionState.dcs}/100. We are currently tracking ${disruptionState.rainfall}mm/h of rainfall and an AQI index of ${disruptionState.aqi}. Your current status is evaluated as: ${disruptionState.status.toUpperCase()}.` },
+      { category: "policy", keywords: ['cancel', 'modify', 'policy', 'term', 'renewal', 'coverage'], a: `Your GigKavacham policy provides deterministic coverage. Currently, you are protected under the ${mono(userData?.selectedPlan?.toUpperCase() || 'STANDARD')} plan. You can modify basic details or cancel from the 'Policy Control' command center.` },
+      { category: "claims", keywords: ['payout', 'claim', 'settlement', 'money', 'receive', 'trigger'], a: `Payouts trigger when weather APIs report extreme conditions matching policy thresholds. There are zero manual human approvals. In ${cityName}, your active policy max payout is ₹${mono(activePolicy?.max_payout || 5000)}. If DCS reaches ${mono('80')}, the blockchain releases funds instantly.` },
+      { category: "pricing", keywords: ['premium', 'price', 'cost', 'pay', 'monthly', 'fee'], a: `Your premium is priced dynamically using your City Tier (${mono(userData?.city_tier || 3)}), Zone risk profile, and Safety Score. Because you operate in ${userData?.zone || 'a high-demand zone'}, we apply specific $+/- factors. You can view the exact breakdown of your premium on the Plan Selection page.` },
+      { category: "risk", keywords: ['dcs', 'risk', 'disruption', 'score', 'condition', 'aqi', 'rainfall'], a: `DCS stands for Disruption Condition Score. It's a real-time index (${mono('0-100')}). Right now, your local telemetry (${cityName}) indicates a DCS of ${mono(disruptionState.dcs + '/100')}. We are currently tracking ${mono(disruptionState.rainfall + 'mm/h')} of rainfall and an AQI index of ${mono(disruptionState.aqi)}. Your current status is evaluated as: <span class="font-bold text-primary">${disruptionState.status.toUpperCase()}</span>.` },
       { category: "platform", keywords: ['legit', 'real', 'scam', 'company', 'gigkavacham', 'support', 'help', 'app'], a: "GigKavacham is a fully decentralized, real-time parametric insurance platform that uses Oracle API data and zero-touch claim processing to ensure instant, undeniable payouts directly to your UPI ID." }
     ];
   };
@@ -119,14 +120,15 @@ export function AIAssistant() {
                         <Bot className="w-3.5 h-3.5 text-muted-foreground" />
                      </div>
                    )}
-                   <div className={cn(
-                     "max-w-[80%] p-3.5 text-[13px] leading-relaxed shadow-sm", 
-                     msg.role === 'user' 
-                       ? "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm font-medium" 
-                       : "bg-muted border border-border text-foreground rounded-2xl rounded-tl-sm"
-                   )}>
-                     {msg.text}
-                   </div>
+                   <div 
+                     className={cn(
+                       "max-w-[80%] p-3.5 text-[13px] leading-relaxed shadow-sm", 
+                       msg.role === 'user' 
+                         ? "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm font-medium" 
+                         : "bg-muted border border-border text-foreground rounded-2xl rounded-tl-sm"
+                     )}
+                     dangerouslySetInnerHTML={{ __html: msg.text }}
+                   />
                 </motion.div>
               ))}
               

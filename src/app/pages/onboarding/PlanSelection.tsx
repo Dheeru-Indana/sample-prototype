@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { ArrowLeft, Check, Shield } from 'lucide-react';
-import { motion } from 'motion/react';
+import { ArrowLeft, Check, Shield, X, ShieldCheck } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
-import { PLANS, ZONES, TIER_FACTORS } from '../../lib/mock-data';
+import { PLANS } from '../../../constants/plans';
+import { ZONES, TIER_FACTORS } from '../../lib/mock-data';
 import { cn } from '../../components/ui/utils';
 import { AIPanel } from '../../components/AIPanel';
 import { calculateRisk } from '../../services/riskEngine';
@@ -13,13 +14,43 @@ import { calculatePremium } from '../../services/pricingEngine';
 
 export default function PlanSelection() {
   const navigate = useNavigate();
-  const { userData, setUserData } = useApp();
-  const [selectedPlan, setSelectedPlan] = useState(userData?.selectedPlan || 'standard');
+  const { userData, setUserData, activatePolicy } = useApp();
+  const [selectedPlan, setSelectedPlan] = useState(userData?.selectedPlan || 'shield-plus');
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [isActivating, setIsActivating] = useState(false);
 
   const handleContinue = () => {
+    setShowConfirmModal(true);
+  };
+
+  const confirmActivation = async () => {
+    setIsActivating(true);
+    const plan = PLANS.find((p: any) => p.id === selectedPlan);
+    if (!plan) return;
+
+    const cityZones = userData?.city ? ZONES[userData.city as keyof typeof ZONES] || [] : [];
+    const zoneData: any = cityZones.find((z: any) => z.id === userData?.zone);
+    const actualAqi = (zoneData?.zoneAqiRiskScore || 0.5) * 500;
+    const pricingResult = calculatePremium({
+      basePrice: plan.price,
+      riskScore: 0.5,
+      floodRiskScore: zoneData?.zoneFloodRiskScore || 0.5,
+      aqiAvg: actualAqi,
+      disruptionHistory: 'LOW'
+    });
+
+    const tierData = TIER_FACTORS[parseInt(String(userData?.city_tier)) || 3] || TIER_FACTORS[3];
+    const adjustedCoverage = Math.round(plan.coverage * tierData.factor);
+    const adjustedMaxPayout = Math.min(plan.maxPayout, tierData.maxPayout);
+
+    await activatePolicy(selectedPlan, pricingResult.premium, adjustedCoverage, adjustedMaxPayout);
+    
     if (userData) {
       setUserData({ ...userData, selectedPlan });
     }
+    
+    setIsActivating(false);
+    setShowConfirmModal(false);
     navigate('/onboarding/payment');
   };
 
@@ -59,10 +90,10 @@ export default function PlanSelection() {
 
           {/* Plans */}
           <div className="space-y-4">
-            {PLANS.map((plan) => {
+            {PLANS.map((plan: any) => {
               // Calculate Premium dynamically using AI Engines
               const cityZones = userData?.city ? ZONES[userData.city as keyof typeof ZONES] || [] : [];
-              const zoneData: any = cityZones.find(z => z.id === userData?.zone);
+              const zoneData: any = cityZones.find((z: any) => z.id === userData?.zone);
               
               const floodRisk = zoneData?.zoneFloodRiskScore || 0.5;
               const aqiRisk = zoneData?.zoneAqiRiskScore || 0.5;
@@ -86,7 +117,7 @@ export default function PlanSelection() {
                 disruptionHistory: 'LOW'
               });
 
-              const tierData = TIER_FACTORS[userData?.cityTier || 3] || TIER_FACTORS[3];
+              const tierData = TIER_FACTORS[parseInt(String(userData?.city_tier)) || 3] || TIER_FACTORS[3];
               const tierFactor = tierData.factor;
               
               // Cap coverage/payout based on tier
@@ -110,25 +141,86 @@ export default function PlanSelection() {
 
           {/* AI Pricing Info */}
           <AIPanel title="AI Pricing Engine">
-            {PLANS.find(p => p.id === selectedPlan) 
-              ? `Dynamic premium applied. We actively monitor risk in your Tier ${userData?.cityTier || 3} zone. Based on hyper-local data (Flood Risk, AQI, Traffic), our engine has automatically optimized your final premium to guarantee fair coverage.`
-              : `We actively monitor risk in Tier ${userData?.cityTier || 3} zones and dynamically adjust pricing.`}
+            {PLANS.find((p: any) => p.id === selectedPlan) 
+              ? `Dynamic premium applied. We actively monitor risk in your Tier ${userData?.city_tier || 3} zone. Based on hyper-local data (Flood Risk, AQI, Traffic), our engine has automatically optimized your final premium to guarantee fair coverage.`
+              : `We actively monitor risk in Tier ${userData?.city_tier || 3} zones and dynamically adjust pricing.`}
           </AIPanel>
         </motion.div>
       </div>
 
       {/* Fixed Bottom CTA */}
-      <div className="fixed bottom-0 left-0 right-0 p-6 bg-card border-t border-border">
+      <div className="fixed bottom-0 left-0 right-0 p-6 bg-card border-t border-border z-40">
         <div className="max-w-md mx-auto">
           <Button
             onClick={handleContinue}
             size="lg"
             className="w-full h-14"
           >
-            Continue to Payment
+            Activate Protection
           </Button>
         </div>
       </div>
+
+      {/* Confirmation Modal */}
+      <AnimatePresence>
+        {showConfirmModal && (
+          <>
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100]"
+              onClick={() => !isActivating && setShowConfirmModal(false)}
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }} 
+              animate={{ opacity: 1, scale: 1, y: 0 }} 
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm bg-card border border-border shadow-2xl rounded-[2rem] p-6 z-[100] flex flex-col"
+            >
+              <div className="flex items-start justify-between mb-4">
+                <div className="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center border border-primary/20">
+                  <ShieldCheck className="w-6 h-6 text-primary" />
+                </div>
+                {!isActivating && (
+                  <button 
+                    onClick={() => setShowConfirmModal(false)} 
+                    className="w-8 h-8 rounded-full bg-muted hover:bg-muted/80 flex items-center justify-center transition-colors border border-border"
+                  >
+                    <X className="w-4 h-4 text-muted-foreground" />
+                  </button>
+                )}
+              </div>
+              <h3 className="text-xl font-bold mb-2 text-foreground">Confirm Activation</h3>
+              <p className="text-sm text-muted-foreground mb-6">
+                Are you sure you want to activate the <strong className="text-foreground">{PLANS.find((p: any) => p.id === selectedPlan)?.name}</strong> shield? The premium will be auto-deducted from your weekly payouts.
+              </p>
+
+              <div className="flex gap-3">
+                <Button 
+                  variant="outline" 
+                  className="flex-1 rounded-xl h-12 border-border" 
+                  onClick={() => setShowConfirmModal(false)}
+                  disabled={isActivating}
+                >
+                  Cancel
+                </Button>
+                <Button 
+                  className="flex-1 rounded-xl h-12 flex items-center justify-center gap-2" 
+                  onClick={confirmActivation}
+                  disabled={isActivating}
+                >
+                  {isActivating ? (
+                    <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                  ) : (
+                    'Confirm'
+                  )}
+                </Button>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

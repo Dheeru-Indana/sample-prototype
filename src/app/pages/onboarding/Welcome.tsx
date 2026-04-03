@@ -64,7 +64,7 @@ function HeroSection() {
            <Button onClick={() => navigate('/onboarding/phone')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto shadow-lg shadow-primary/25">
              Get Protected in 60s <ChevronRight className="ml-2 w-5 h-5"/>
            </Button>
-           <Button variant="outline" onClick={() => navigate('/admin/overview')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto bg-background/50 backdrop-blur-sm">
+           <Button variant="outline" onClick={() => navigate('/admin/login')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto bg-background/50 backdrop-blur-sm">
              View Admin Demo
            </Button>
         </motion.div>

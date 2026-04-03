@@ -1,16 +1,70 @@
+/*
+-- create table if not exists payouts (
+--   id uuid default gen_random_uuid() primary key,
+--   user_id uuid references auth.users(id) on delete cascade,
+--   amount numeric,
+--   status text default 'pending',
+--   reason text,
+--   upi_id text,
+--   payout_method text default 'UPI',
+--   settlement_duration_minutes integer,
+--   created_at timestamptz default now()
+-- );
+-- alter table payouts enable row level security;
+-- create policy "Users can view own payouts" on payouts
+--   for select using (auth.uid() = user_id);
+*/
+
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { ArrowLeft, CheckCircle2, Cloud, Wind, AlertCircle, Filter, FileText } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, XCircle, Filter, FileText, Banknote, CreditCard, Timer } from 'lucide-react';
 import { motion } from 'motion/react';
-import { MOCK_CLAIMS } from '../../lib/mock-data';
-import { AIPanel } from '../../components/AIPanel';
+import { useApp } from '../../context/AppContext';
+import { supabase } from '../../lib/supabaseClient';
 import { cn } from '../../components/ui/utils';
+
+interface PayoutRecord {
+  id: string;
+  amount: number;
+  status: string;
+  reason: string;
+  upi_id: string;
+  payout_method: string;
+  settlement_duration_minutes?: number;
+  created_at: string;
+}
 
 export default function ClaimsHistory() {
   const navigate = useNavigate();
+  const { user } = useApp();
+  const [payouts, setPayouts] = useState<PayoutRecord[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const totalAmount = MOCK_CLAIMS.reduce((sum, claim) => sum + claim.amount, 0);
+  useEffect(() => {
+    async function fetchPayouts() {
+      if (!user) return;
+      try {
+        const { data, error } = await supabase
+          .from('payouts')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false });
+        
+        if (!error && data) {
+          setPayouts(data);
+        }
+      } catch (err) {
+        console.error('Failed to fetch payouts');
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchPayouts();
+  }, [user]);
+
+  const totalAmount = payouts.reduce((sum, p) => sum + p.amount, 0);
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -24,7 +78,6 @@ export default function ClaimsHistory() {
   return (
     <div className="min-h-screen bg-background relative overflow-hidden pb-12 font-sans selection:bg-primary/20">
       <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 z-0 pointer-events-none opacity-50" />
-      {/* Background glow */}
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-accent/10 rounded-full blur-[120px] pointer-events-none z-0 opacity-30" />
 
       {/* Header */}
@@ -39,7 +92,7 @@ export default function ClaimsHistory() {
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground mb-0.5">Claims Ledger</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground mb-0.5">Payout Ledger</h1>
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Immutable History</p>
           </div>
         </div>
@@ -51,12 +104,14 @@ export default function ClaimsHistory() {
              <div className="relative bg-card rounded-[1.5rem] p-6 border border-border shadow-xl overflow-hidden">
                 <div className="absolute top-0 right-0 w-48 h-48 bg-accent/10 rounded-full blur-[60px] -translate-y-1/2 translate-x-1/3 pointer-events-none" />
                 
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1 relative z-10">Total Value Protected</p>
-                <p className="text-4xl font-extrabold tracking-tight text-foreground mb-2 relative z-10">₹{totalAmount.toLocaleString('en-IN')}</p>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1 relative z-10">Total Value Disbursed</p>
+                <p className="text-4xl font-extrabold tracking-tight text-foreground mb-2 relative z-10" style={{ fontFamily: '"JetBrains Mono", monospace' }}>
+                   ₹{totalAmount.toLocaleString('en-IN')}
+                </p>
                 
                 <div className="flex items-center gap-2 mt-4 inline-flex px-3 py-1 bg-accent/10 border border-accent/20 rounded-full text-xs font-bold text-accent tracking-wide relative z-10">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {MOCK_CLAIMS.length} Verified Settlements
+                  {payouts.length} Recorded Payouts
                 </div>
              </div>
           </div>
@@ -65,122 +120,109 @@ export default function ClaimsHistory() {
 
       {/* Content */}
       <div className="p-6 space-y-6 relative z-10">
-        {/* Filters */}
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-2">
           <Button variant="outline" size="sm" className="gap-2 rounded-full border-border bg-muted/50 hover:bg-muted hover:text-foreground transition-all text-xs font-bold h-9">
             <Filter className="w-3.5 h-3.5" />
             Filter by Epoch
           </Button>
-          <div className="flex-1"></div>
         </motion.div>
 
-        {/* Claims List */}
-        <motion.div
-          variants={containerVariants}
-          initial="hidden"
-          animate="show"
-          className="space-y-4"
-        >
-          {MOCK_CLAIMS.map((claim) => (
-            <motion.div key={claim.id} variants={itemVariants}>
-              <ClaimCard claim={claim} />
-            </motion.div>
-          ))}
-        </motion.div>
-
-        {/* Empty State for Demo */}
-        {MOCK_CLAIMS.length === 0 && (
-          <Card className="p-10 border border-border bg-card/80 backdrop-blur shadow-sm text-center rounded-[1.5rem]">
-            <div className="w-16 h-16 bg-muted border border-border rounded-full flex items-center justify-center mx-auto mb-4">
-              <FileText className="w-6 h-6 text-muted-foreground" />
-            </div>
-            <h3 className="font-bold tracking-tight text-lg mb-1">No Claims Registered</h3>
-            <p className="text-sm text-muted-foreground font-medium max-w-[250px] mx-auto leading-relaxed">
-              Your ledger is clear. Settlements will appear here immediately after oracle verification.
-            </p>
-          </Card>
+        {loading ? (
+          <div className="flex justify-center p-8">
+            <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
+          </div>
+        ) : (
+          <>
+            {payouts.length > 0 ? (
+              <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-4">
+                {payouts.map((payout) => (
+                  <motion.div key={payout.id} variants={itemVariants}>
+                    <PayoutCard payout={payout} />
+                  </motion.div>
+                ))}
+              </motion.div>
+            ) : (
+              <Card className="p-10 border border-border bg-card/80 backdrop-blur shadow-sm text-center rounded-[1.5rem]">
+                <div className="w-16 h-16 bg-muted border border-border rounded-full flex items-center justify-center mx-auto mb-4">
+                  <FileText className="w-6 h-6 text-muted-foreground" />
+                </div>
+                <h3 className="font-bold tracking-tight text-lg mb-1">No Payout History Yet</h3>
+                <p className="text-sm text-muted-foreground font-medium max-w-[250px] mx-auto leading-relaxed">
+                  No payout history yet. Payouts from approved disruption events will appear here.
+                </p>
+              </Card>
+            )}
+          </>
         )}
       </div>
     </div>
   );
 }
 
-function ClaimCard({ claim }: { claim: typeof MOCK_CLAIMS[0] }) {
-  const getTriggerIcon = () => {
-    switch (claim.type) {
-      case 'Rain': return <Cloud className="w-5 h-5" />;
-      case 'AQI': return <Wind className="w-5 h-5" />;
-      case 'Traffic': return <AlertCircle className="w-5 h-5" />; // Congestion icon
-      default: return <AlertCircle className="w-5 h-5" />;
-    }
+function PayoutCard({ payout }: { payout: PayoutRecord }) {
+  const isCredited = payout.status.toLowerCase() === 'credited';
+  const isPending = payout.status.toLowerCase() === 'pending';
+  
+  const getStatusColor = () => {
+    if (isCredited) return 'bg-green-500/10 text-green-500 border border-green-500/20';
+    if (isPending) return 'bg-amber-500/10 text-amber-500 border border-amber-500/20';
+    return 'bg-red-500/10 text-red-500 border border-red-500/20';
   };
 
-  const getTriggerColor = () => {
-    switch (claim.type) {
-      case 'Rain': return 'bg-blue-500/10 text-blue-500 border border-blue-500/20';
-      case 'AQI': return 'bg-orange-500/10 text-orange-500 border border-orange-500/20';
-      case 'Traffic': return 'bg-red-500/10 text-red-500 border border-red-500/20'; // Red for heavy traffic
-      default: return 'bg-muted text-muted-foreground border border-border';
-    }
+  const getStatusIcon = () => {
+    if (isCredited) return <CheckCircle2 className="w-3.5 h-3.5" />;
+    if (isPending) return <Clock className="w-3.5 h-3.5" />;
+    return <XCircle className="w-3.5 h-3.5" />;
   };
 
   return (
-    <Card className="p-5 bg-card backdrop-blur-xl border border-border rounded-[1.5rem] hover:bg-card/80 transition-all shadow-sm group">
-      <div className="flex items-start justify-between mb-5">
+    <Card className="p-5 bg-card backdrop-blur-xl border border-border rounded-[1.5rem] shadow-sm transform transition-all group hover:bg-card/80">
+      <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-4">
-          <div className={cn('w-12 h-12 rounded-[14px] flex items-center justify-center shadow-inner', getTriggerColor())}>
-            {getTriggerIcon()}
+          <div className="w-12 h-12 bg-primary/10 text-primary border border-primary/20 rounded-[14px] flex items-center justify-center shadow-inner">
+             <Banknote className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="font-bold tracking-tight text-[15px] mb-0.5">{claim.type} Disruption</h4>
-            <p className="text-[13px] font-semibold text-muted-foreground flex items-center gap-1.5 uppercase tracking-wider">
+            <div className={cn("px-2 py-0.5 rounded-full text-[10px] uppercase font-bold tracking-widest inline-flex items-center gap-1.5 mb-1.5", getStatusColor())}>
+              {getStatusIcon()}
+              {payout.status}
+            </div>
+            <p className="text-xs font-bold text-muted-foreground flex items-center gap-1.5 tracking-wide">
                <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50" />
-               Auto-Triggered
+               Auto-Settled
             </p>
           </div>
         </div>
         <div className="text-right">
-          <p className="text-xl font-black text-foreground tracking-tight">+₹{claim.amount}</p>
-          <span className="text-[10px] font-bold text-accent tracking-widest uppercase mt-1 block">Settled</span>
+          <p className="text-2xl font-extrabold text-foreground tracking-tight" style={{ fontFamily: '"JetBrains Mono", monospace' }}>
+            +₹{payout.amount}
+          </p>
         </div>
       </div>
 
-      <div className="mb-5 bg-muted/30 rounded-2xl border border-border p-4">
-        <p className="text-[13px] font-medium text-foreground tracking-wide mb-4">
-          <span className="font-bold">Reason:</span> Claim auto-triggered due to {claim.type.toLowerCase()} disruption event verified by Kavach-AI Oracle telemetry.
+      <div className="mb-4 bg-muted/40 rounded-2xl border border-border p-4">
+        <p className="text-[13px] font-medium text-foreground leading-relaxed mb-3">
+          <span className="font-bold text-muted-foreground uppercase tracking-wider text-[11px] block mb-1">Reason</span>
+          {payout.reason}
         </p>
         
-        {/* Visual Timeline Pipeline */}
-        <div className="relative flex justify-between items-center px-2">
-          <div className="absolute left-6 right-6 top-1/2 -translate-y-1/2 h-0.5 bg-accent/20"></div>
-          
-          <div className="relative z-10 flex flex-col items-center gap-2">
-            <div className="w-6 h-6 rounded-full bg-accent text-accent-foreground flex items-center justify-center border-[3px] border-background">
-               <CheckCircle2 className="w-3.5 h-3.5" />
-            </div>
-            <span className="text-[10px] font-bold tracking-widest uppercase text-accent">Triggered</span>
+        <div className="flex flex-col gap-2 mt-2 pt-2 border-t border-border/50">
+          <div className="flex items-center gap-2">
+            <CreditCard className="w-3.5 h-3.5 text-muted-foreground" />
+            <span className="text-xs font-semibold text-muted-foreground tracking-wide">{payout.payout_method || 'UPI'} • <span className="text-foreground">{payout.upi_id}</span></span>
           </div>
-
-          <div className="relative z-10 flex flex-col items-center gap-2">
-            <div className="w-6 h-6 rounded-full bg-accent text-accent-foreground flex items-center justify-center border-[3px] border-background">
-               <CheckCircle2 className="w-3.5 h-3.5" />
+          {payout.settlement_duration_minutes && (
+            <div className="flex items-center gap-2">
+              <Timer className="w-3.5 h-3.5 text-muted-foreground" />
+              <span className="text-xs font-semibold text-muted-foreground tracking-wide">Settled in <span className="text-foreground font-bold" style={{ fontFamily: '"JetBrains Mono", monospace' }}>{payout.settlement_duration_minutes}m</span></span>
             </div>
-            <span className="text-[10px] font-bold tracking-widest uppercase text-accent">Verified</span>
-          </div>
-
-          <div className="relative z-10 flex flex-col items-center gap-2">
-            <div className="w-6 h-6 rounded-full bg-accent text-accent-foreground flex items-center justify-center border-[3px] border-background">
-               <CheckCircle2 className="w-3.5 h-3.5" />
-            </div>
-            <span className="text-[10px] font-bold tracking-widest uppercase text-accent">Paid</span>
-          </div>
+          )}
         </div>
       </div>
 
-      <div className="flex items-center justify-between pt-1">
-        <span className="text-xs font-bold text-foreground/80 tracking-wide uppercase">Zone: {claim.zone}</span>
+      <div className="flex items-center justify-between px-2">
         <span className="text-[11px] font-bold text-muted-foreground tracking-widest uppercase">
-          {new Date(claim.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
+          {new Date(payout.created_at).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
         </span>
       </div>
     </Card>

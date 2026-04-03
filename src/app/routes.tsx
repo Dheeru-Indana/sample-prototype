@@ -16,12 +16,16 @@ const ClaimsHistory = React.lazy(() => import('./pages/worker/ClaimsHistory'));
 const PolicyManagement = React.lazy(() => import('./pages/worker/PolicyManagement'));
 const PolicyDocument = React.lazy(() => import('./pages/worker/PolicyDocument'));
 const Notifications = React.lazy(() => import('./pages/worker/Notifications'));
+const Settings = React.lazy(() => import('./pages/worker/Settings'));
 
 const AdminOverview = React.lazy(() => import('./pages/admin/Overview'));
 const AdminHeatMap = React.lazy(() => import('./pages/admin/HeatMap'));
 const AdminClaimsPipeline = React.lazy(() => import('./pages/admin/ClaimsPipeline'));
 const AdminFraudReview = React.lazy(() => import('./pages/admin/FraudReview'));
 const AdminAnalytics = React.lazy(() => import('./pages/admin/Analytics'));
+const AdminLogin = React.lazy(() => import('./pages/admin/AdminLogin'));
+const AdminProtectedRoute = React.lazy(() => import('./routes/AdminProtectedRoute'));
+import { ProtectedRoute } from './routes/ProtectedRoute';
 
 const NotFound = React.lazy(() => import('./pages/NotFound'));
 
@@ -36,6 +40,22 @@ const SuspenseFallback = () => (
 const Loadable = (Component: any) => (props: any) => (
   <Suspense fallback={<SuspenseFallback />}>
     <Component {...props} />
+  </Suspense>
+);
+
+const Protected = (Component: any) => (props: any) => (
+  <Suspense fallback={<SuspenseFallback />}>
+    <ProtectedRoute>
+      <Component {...props} />
+    </ProtectedRoute>
+  </Suspense>
+);
+
+const ProtectedAdmin = (Component: any) => (props: any) => (
+  <Suspense fallback={<SuspenseFallback />}>
+    <AdminProtectedRoute>
+      <Component {...props} />
+    </AdminProtectedRoute>
   </Suspense>
 );
 
@@ -56,19 +76,21 @@ export const router = createBrowserRouter([
       { path: 'onboarding/success', Component: Success },
       
       // Worker App
-      { path: 'dashboard', Component: Loadable(Dashboard) },
-      { path: 'disruption-live', Component: Loadable(DisruptionLive) },
-      { path: 'claims-history', Component: Loadable(ClaimsHistory) },
-      { path: 'policy-management', Component: Loadable(PolicyManagement) },
-      { path: 'policy-document', Component: Loadable(PolicyDocument) },
-      { path: 'notifications', Component: Loadable(Notifications) },
+      { path: 'dashboard', Component: Protected(Dashboard) },
+      { path: 'disruption-live', Component: Protected(DisruptionLive) },
+      { path: 'claims-history', Component: Protected(ClaimsHistory) },
+      { path: 'policy-management', Component: Protected(PolicyManagement) },
+      { path: 'policy-document', Component: Protected(PolicyDocument) },
+      { path: 'notifications', Component: Protected(Notifications) },
+      { path: 'settings', Component: Protected(Settings) },
       
       // Admin Dashboard
-      { path: 'admin/overview', Component: Loadable(AdminOverview) },
-      { path: 'admin/heat-map', Component: Loadable(AdminHeatMap) },
-      { path: 'admin/claims-pipeline', Component: Loadable(AdminClaimsPipeline) },
-      { path: 'admin/fraud-review', Component: Loadable(AdminFraudReview) },
-      { path: 'admin/analytics', Component: Loadable(AdminAnalytics) },
+      { path: 'admin/login', Component: Loadable(AdminLogin) },
+      { path: 'admin/dashboard', Component: ProtectedAdmin(AdminOverview) },
+      { path: 'admin/heat-map', Component: ProtectedAdmin(AdminHeatMap) },
+      { path: 'admin/claims-pipeline', Component: ProtectedAdmin(AdminClaimsPipeline) },
+      { path: 'admin/fraud-review', Component: ProtectedAdmin(AdminFraudReview) },
+      { path: 'admin/analytics', Component: ProtectedAdmin(AdminAnalytics) },
       
       { path: '*', Component: Loadable(NotFound) },
     ],

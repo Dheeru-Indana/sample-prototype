@@ -95,10 +95,41 @@ export default function DisruptionLive() {
     show: { opacity: 1, scale: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
   } as any;
 
-  const mapCenter = { lat: 20.5937, lng: 78.9629 }; // Fallback to India central
-  const userLoc = userData?.city === 'c1' ? { lat: 12.9716, lng: 77.5946 } // Bangalore
-    : userData?.city === 'c2' ? { lat: 19.0760, lng: 72.8777 } // Mumbai
-    : { lat: 20.5937, lng: 78.9629 };
+  const [userLoc, setUserLoc] = useState({ lat: 20.5937, lng: 78.9629 });
+
+  useEffect(() => {
+    if (isLoaded && window.google) {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            setUserLoc({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          },
+          (err) => {
+            // Fallback to Geocoding zone/city
+            const geocoder = new window.google.maps.Geocoder();
+            const address = `${userData?.zone || ''} ${userData?.city || ''} India`.trim();
+            if (address.length > 5) {
+              geocoder.geocode({ address }, (results: any, status: any) => {
+                if (status === 'OK' && results?.[0]) {
+                  setUserLoc({ lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() });
+                }
+              });
+            }
+          }
+        );
+      } else {
+         const geocoder = new window.google.maps.Geocoder();
+         const address = `${userData?.zone || ''} ${userData?.city || ''} India`.trim();
+         if (address.length > 5) {
+           geocoder.geocode({ address }, (results: any, status: any) => {
+             if (status === 'OK' && results?.[0]) {
+               setUserLoc({ lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() });
+             }
+           });
+         }
+      }
+    }
+  }, [isLoaded, userData?.zone, userData?.city]);
 
   return (
     <div className="min-h-screen bg-background relative overflow-hidden pb-12 font-sans selection:bg-primary/20">

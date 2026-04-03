@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, Dispatch, SetStateAction } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode, Dispatch, SetStateAction } from 'react';
 import { PLANS } from '../lib/mock-data';
 import { PipelineStatus } from '../lib/pipeline';
 import { calculateRisk } from '../services/riskEngine';
@@ -6,37 +6,42 @@ import { generateForecast } from '../services/forecastEngine';
 import { evaluateTriggers } from '../services/triggerEngine';
 import { supabase } from '../lib/supabaseClient';
 import { useNavigate, useLocation } from 'react-router';
+import { Session, User } from '@supabase/supabase-js';
 
-interface UserData {
-  name: string;
-  phone: string;
-  platform: string;
-  city: string;
-  zone: string;
-  weeklyEarnings: number;
-  selectedPlan: string;
+export interface UserData {
+  id?: string;
+  full_name?: string;
+  phone?: string;
+  platform_type?: string;
+  city?: string;
   pincode?: string;
-  district?: string;
-  state?: string;
-  zoneCode?: string;
-  cityTier?: number;
-  shieldScore?: number;
-  consent?: boolean;
+  zone?: string;
+  weekly_earnings?: number;
+  upi_id?: string;
+  city_tier?: string;
+  shield_score?: number;
+  role?: string;
+  date_of_birth?: string;
+  emergency_contact_phone?: string;
+  selectedPlan?: string;
+  profileFormComplete?: boolean;
+  emergency_contact?: string;
+  dob?: string;
 }
 
 export interface Policy {
   id: string;
-  planId: string;
+  plan_id: string;
   premium: number;
   coverage: number;
-  maxPayout: number;
+  max_payout: number;
   status: 'active' | 'paused' | 'expired' | 'cancelled';
-  startDate: string;
-  endDate: string;
+  start_date: string;
+  end_date: string;
 }
 
 interface DisruptionState {
-  dcs: number; // Disruption Condition Score (0-100)
+  dcs: number;
   status: 'safe' | 'risk' | 'triggered';
   pipelineStatus: PipelineStatus;
   rainfall: number;
@@ -46,13 +51,18 @@ interface DisruptionState {
   simulationType?: 'success' | 'fraud_fail' | 'payout_fail';
 }
 
-interface AppContextType {
-  user: any | null;
-  isAuthLoading: boolean;
+export interface AppContextType {
+  user: User | null;
+  session: Session | null;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<any>;
+  signup: (email: string, password: string, payload: any) => Promise<any>;
+  logout: () => Promise<void>;
+  
   userData: UserData | null;
   setUserData: Dispatch<SetStateAction<UserData | null>>;
   policies: Policy[];
-  addPolicy: (policy: Omit<Policy, 'id'>) => void;
+  activatePolicy: (planId: string, premium: number, coverage: number, maxPayout: number) => Promise<void>;
   pausePolicy: (id: string) => void;
   resumePolicy: (id: string) => void;
   cancelPolicy: (id: string) => void;
@@ -68,109 +78,14 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 export function AppProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [user, setUser] = useState<any | null>(null);
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
-
-  const defaultUserData: UserData = {
-    name: 'Ravi Kumar',
-    phone: '+91 98765 43210',
-    platform: 'swiggy',
-    city: 'chennai',
-    zone: 't-nagar',
-    weeklyEarnings: 5000,
-    selectedPlan: 'standard',
-    pincode: '600017',
-    district: 'Chennai',
-    state: 'Tamil Nadu',
-    zoneCode: 'TN-CH',
-    cityTier: 1,
-    shieldScore: 85,
-    consent: true,
-  };
-
-  const [userData, setUserData] = useState<UserData | null>(defaultUserData);
-
-  // Profile-lock cache map blocking redundant database reads upon token refreshes.
-  const profileFetchLock = useRef<Record<string, UserData>>({});
-
-  const fetchAndSyncProfile = async (sessionUser: any) => {
-    if (!sessionUser) {
-      setUserData(defaultUserData);
-      return;
-    }
-    
-    if (profileFetchLock.current[sessionUser.id]) {
-      setUserData(profileFetchLock.current[sessionUser.id]);
-      return;
-    }
-
-    try {
-      const { data: existingProfile, error: fetchErr } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', sessionUser.id)
-        .single();
-
-      if (!existingProfile || fetchErr) {
-        // Retro-insert missing profile 
-        const newProfile = {
-          id: sessionUser.id,
-          email: sessionUser.email,
-          name: sessionUser.user_metadata?.full_name || 'Gig Worker'
-        };
-        console.log('Attempting retro-insert to Profiles table for missing row:', newProfile);
-        const { error: retroError } = await supabase.from('profiles').insert([newProfile]);
-        
-        if (retroError) {
-          console.error("Retro Profile Insert failed (RLS violation?):", retroError);
-        } else {
-          console.log("Successfully retro-inserted missing Profile record");
-        }
-        setUserData({ ...defaultUserData, ...newProfile } as unknown as UserData);
-      } else {
-        // Map database back into userData keeping defaults for mock safety
-        setUserData({ ...defaultUserData, ...existingProfile } as unknown as UserData);
-      }
-    } catch (e) {
-      console.error('Failed to sync profile:', e);
-    }
-  };
-
+  
+  // 1. ALL useState hooks first — no exceptions
+  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [userData, setUserData] = useState<UserData | null>(null);
   const [isOnboarded, setIsOnboarded] = useState(true);
-
-  const [policies, setPolicies] = useState<Policy[]>([
-    {
-      id: 'pol-001',
-      planId: 'standard',
-      premium: 99,
-      coverage: 5000,
-      maxPayout: 1000,
-      status: 'active',
-      startDate: '2026-03-01T00:00:00Z',
-      endDate: '2026-03-31T23:59:59Z',
-    }
-  ]);
-
-  const addPolicy = (policyData: Omit<Policy, 'id'>) => {
-    const newPolicy: Policy = {
-      ...policyData,
-      id: `pol-${Date.now()}`
-    };
-    setPolicies(prev => [...prev, newPolicy]);
-  };
-
-  const pausePolicy = (id: string) => {
-    setPolicies(prev => prev.map(p => p.id === id ? { ...p, status: 'paused' } : p));
-  };
-
-  const resumePolicy = (id: string) => {
-    setPolicies(prev => prev.map(p => p.id === id ? { ...p, status: 'active' } : p));
-  };
-
-  const cancelPolicy = (id: string) => {
-    setPolicies(prev => prev.map(p => p.id === id ? { ...p, status: 'cancelled' } : p));
-  };
-
+  const [policies, setPolicies] = useState<Policy[]>([]);
   const [disruptionState, setDisruptionState] = useState<DisruptionState>({
     dcs: 35,
     status: 'safe',
@@ -181,10 +96,127 @@ export function AppProvider({ children }: { children: ReactNode }) {
     insight: "Zone conditions are stable. Local algorithms predict nominal operations today.",
   });
 
-  // Intelligence Engine Driven Simulation
+  // 2. ALL useEffect hooks next — unconditionally
+  useEffect(() => {
+    let mounted = true;
+    const safetyTimer = setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 5000);
+
+    const initAuth = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (mounted) {
+          setSession(session);
+          setUser(session?.user ?? null);
+        }
+      } catch (error) {
+        console.error('Auth init error:', error);
+        if (mounted) {
+          setSession(null);
+          setUser(null);
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    initAuth();
+
+    return () => {
+      mounted = false;
+      clearTimeout(safetyTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, currentSession) => {
+        setSession(currentSession);
+        setUser(currentSession?.user ?? null);
+        setLoading(false);
+      }
+    );
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    
+    if (!user) {
+      setUserData(null);
+      setPolicies([]);
+      return;
+    }
+
+    const fetchData = async () => {
+      try {
+        const profileRes = await supabase.from('profiles').select('*').eq('id', user.id).single();
+        if (!profileRes.error && profileRes.data && mounted) {
+          setUserData(profileRes.data);
+        } else if (mounted) setUserData(null);
+      } catch (err) {
+        if (mounted) setUserData(null);
+      }
+
+      try {
+        const policyRes = await supabase.from('policies').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+        if (!policyRes.error && policyRes.data && mounted) {
+          setPolicies(policyRes.data as Policy[]);
+        } else if (mounted) setPolicies([]);
+      } catch (err) {
+        if (mounted) setPolicies([]);
+      }
+    };
+
+    fetchData();
+
+    return () => {
+      mounted = false;
+    };
+  }, [user]);
+
+  // Non-Hook Functions
+  const activatePolicy = async (planId: string, premium: number, coverage: number, maxPayout: number) => {
+    if (!user) return;
+    const newPolicy = {
+        user_id: user.id,
+        plan_id: planId,
+        premium,
+        coverage,
+        max_payout: maxPayout,
+        status: 'active',
+        start_date: new Date().toISOString(),
+        end_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    };
+    const { data, error } = await supabase.from('policies').insert([newPolicy]).select();
+    if (!error && data) {
+        setPolicies(prev => [...prev, data[0] as Policy]);
+    }
+  };
+
+  const pausePolicy = async (id: string) => {
+    const { data } = await supabase.from('policies').update({ status: 'paused' }).eq('id', id).select();
+    if (data) setPolicies(prev => prev.map(p => p.id === id ? data[0] : p));
+  };
+
+  const resumePolicy = async (id: string) => {
+    const { data } = await supabase.from('policies').update({ status: 'active' }).eq('id', id).select();
+    if (data) setPolicies(prev => prev.map(p => p.id === id ? data[0] : p));
+  };
+
+  const cancelPolicy = async (id: string) => {
+    const { data } = await supabase.from('policies').update({ status: 'cancelled' }).eq('id', id).select();
+    if (data) setPolicies(prev => prev.map(p => p.id === id ? data[0] : p));
+  };
+
   const toggleDisruptionDemo = () => {
     setDisruptionState((prev) => {
-      // 1. Progress telemetric environment
       let nextTelemetry = { rainfall: 2, aqi: 85, heatIndex: 3, orderDrop: 5 };
       if (prev.status === 'safe') {
         nextTelemetry = { rainfall: 25, aqi: 245, heatIndex: 6, orderDrop: 35 };
@@ -192,9 +224,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         nextTelemetry = { rainfall: 65, aqi: 385, heatIndex: 9, orderDrop: 72 };
       }
 
-      // 2. Compute via Intelligence Engines
       const riskResult = calculateRisk({
-        zoneId: userData?.zoneCode || 'ZONE-01',
+        zoneId: userData?.zone || 'ZONE-01',
         rainfall: nextTelemetry.rainfall,
         aqi: nextTelemetry.aqi,
         heatIndex: nextTelemetry.heatIndex,
@@ -204,14 +235,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       const forecast = generateForecast({
-        zoneId: userData?.zoneCode || 'ZONE-01',
+        zoneId: userData?.zone || 'ZONE-01',
         currentRainfall: nextTelemetry.rainfall,
         currentAqi: nextTelemetry.aqi,
         currentHeatIndex: nextTelemetry.heatIndex
       });
 
       const trigger = evaluateTriggers({
-        zoneId: userData?.zoneCode || 'ZONE-01',
+        zoneId: userData?.zone || 'ZONE-01',
         rainfall: nextTelemetry.rainfall,
         aqi: nextTelemetry.aqi,
         heatIndex: nextTelemetry.heatIndex,
@@ -223,7 +254,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const status = trigger ? 'triggered' : riskResult.riskLevel === 'HIGH' || riskResult.riskLevel === 'MEDIUM' ? 'risk' : 'safe';
 
       return {
-        dcs: dcs || 35, // fallback for tiny scores
+        dcs: dcs || 35,
         status,
         pipelineStatus: prev.status === 'risk' && trigger ? 'TRIGGERED' : 'IDLE',
         rainfall: nextTelemetry.rainfall,
@@ -236,105 +267,74 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  // Supabase Auth Integration
-  useEffect(() => {
-    let mounted = true;
+  const login = async (email: string, password: string) => {
+    return supabase.auth.signInWithPassword({ email, password });
+  };
 
-    const fallbackTimer = setTimeout(() => {
-      if (mounted && isAuthLoading) {
-         console.warn("Auth resolution timeout reached. Forcing unlock.");
-         setIsAuthLoading(false);
-      }
-    }, 2500);
-
-    const initAuth = async () => {
+  const signup = async (email: string, password: string, payload: any) => {
+    const response = await supabase.auth.signUp({ email, password });
+    
+    if (response.data?.user && !response.error) {
       try {
-        const { data: { user }, error } = await supabase.auth.getUser();
-        if (error) console.error("Auth getUser error:", error);
+        await supabase.from('profiles').insert([
+          { 
+            id: response.data.user.id, 
+            email: email, 
+            created_at: new Date().toISOString(),
+            shield_score: 75,
+            ...payload
+          }
+        ]);
         
-        if (mounted) {
-           setUser(user);
-           if (user) await fetchAndSyncProfile(user);
-        }
+        const { data: verifyData, error: verifyError } = await supabase.from('profiles').select('*').eq('id', response.data.user.id).single();
+        console.log('Profile saved successfully:', verifyData);
+        if (verifyError) console.error('Verify failed:', verifyError);
       } catch (err) {
-        console.error("Auth Initialization Exception:", err);
-      } finally {
-        if (mounted) setIsAuthLoading(false);
+        console.error('Profile insert failed:', err);
       }
-    };
-
-    initAuth();
-
-    const authListener = supabase.auth.onAuthStateChange(
-      async (_event: any, session: any) => {
-        if (!mounted) return;
-        const sessionUser = session?.user || null;
-        setUser(sessionUser);
-        if (sessionUser) await fetchAndSyncProfile(sessionUser);
-        setIsAuthLoading(false);
-      }
-    );
-
-    return () => {
-      mounted = false;
-      clearTimeout(fallbackTimer);
-      if (authListener?.data?.subscription) {
-        authListener.data.subscription.unsubscribe();
-      }
-    };
-  }, []);
-
-  // Route Protection
-  useEffect(() => {
-    if (isAuthLoading) return; // Wait until resolved
-
-    const isProtectedRoute = location.pathname.includes('/dashboard') || 
-                             location.pathname.includes('/admin') ||
-                             location.pathname.includes('/claims-history') ||
-                             location.pathname.includes('/policy-management') ||
-                             location.pathname.includes('/disruption-live');
-                             
-    if (user === null && isProtectedRoute) {
-      // Double-check real storage to prevent component race conditions immediately after successful login
-      supabase.auth.getSession().then(({ data: { session } }) => {
-         if (!session) {
-           navigate('/onboarding/phone', { replace: true });
-         } else {
-           setUser(session.user);
-         }
-      });
     }
-  }, [user, location.pathname, navigate, isAuthLoading]);
+    return response;
+  };
 
-  if (isAuthLoading) {
-    return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center space-y-4">
-        <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
-        <p className="text-muted-foreground font-medium animate-pulse">Loading Secure Environment...</p>
-      </div>
-    );
-  }
+  const logout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setSession(null);
+  };
 
+  // 3. ALL useMemo or useCallback hooks next — unconditionally
+  const contextValue = useMemo(() => ({
+    user,
+    session,
+    loading,
+    login,
+    signup,
+    logout,
+    userData,
+    setUserData,
+    policies,
+    activatePolicy,
+    pausePolicy,
+    resumePolicy,
+    cancelPolicy,
+    disruptionState,
+    setDisruptionState,
+    isOnboarded,
+    setIsOnboarded,
+    toggleDisruptionDemo,
+  }), [user, session, loading, userData, policies, disruptionState, isOnboarded]);
+
+  // 4. Only ONE return at the end — no early returns before hooks
   return (
-    <AppContext.Provider
-      value={{
-        user,
-        isAuthLoading,
-        userData,
-        setUserData,
-        policies,
-        addPolicy,
-        pausePolicy,
-        resumePolicy,
-        cancelPolicy,
-        disruptionState,
-        setDisruptionState,
-        isOnboarded,
-        setIsOnboarded,
-        toggleDisruptionDemo,
-      }}
-    >
-      {children}
+    <AppContext.Provider value={contextValue}>
+      {loading ? (
+        <div className="min-h-screen bg-background flex flex-col items-center justify-center space-y-4">
+          <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+          <p className="text-muted-foreground font-medium animate-pulse">Initializing Secure Context...</p>
+        </div>
+      ) : (
+        children
+      )}
     </AppContext.Provider>
   );
 }
