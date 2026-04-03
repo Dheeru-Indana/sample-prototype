@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
-import { Card } from '../../components/ui/card';
-import { CheckCircle2, Shield, Zap, Clock } from 'lucide-react';
+import { Shield, Zap, Clock, ShieldCheck, Download, ExternalLink } from 'lucide-react';
 import { motion } from 'motion/react';
 import confetti from 'canvas-confetti';
 import { useApp } from '../../context/AppContext';
@@ -10,127 +9,181 @@ import { PLANS } from '../../lib/mock-data';
 
 export default function Success() {
   const navigate = useNavigate();
-  const { userData, setIsOnboarded } = useApp();
+  const { userData, setIsOnboarded, addPolicy, policies } = useApp();
   const selectedPlan = PLANS.find((p) => p.id === userData?.selectedPlan);
 
   useEffect(() => {
-    // Trigger confetti
-    confetti({
-      particleCount: 100,
-      spread: 70,
-      origin: { y: 0.6 },
-    });
+    // Trigger premium confetti
+    const duration = 3000;
+    const end = Date.now() + duration;
+
+    const frame = () => {
+      confetti({
+        particleCount: 5,
+        angle: 60,
+        spread: 55,
+        origin: { x: 0 },
+        colors: ['#4F46E5', '#2D6A4F', '#ffffff']
+      });
+      confetti({
+        particleCount: 5,
+        angle: 120,
+        spread: 55,
+        origin: { x: 1 },
+        colors: ['#4F46E5', '#2D6A4F', '#ffffff']
+      });
+
+      if (Date.now() < end) {
+        requestAnimationFrame(frame);
+      }
+    };
+    frame();
+
+    if (policies.length === 0 || !policies.find(p => p.planId === selectedPlan?.id)) {
+      addPolicy({
+        planId: selectedPlan?.id || 'standard',
+        premium: selectedPlan?.price || 99,
+        coverage: selectedPlan?.coverage || 5000,
+        maxPayout: selectedPlan?.maxPayout || 1000,
+        status: 'active',
+        startDate: new Date().toISOString(),
+        endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      });
+    }
 
     setIsOnboarded(true);
   }, [setIsOnboarded]);
 
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    show: { opacity: 1, transition: { staggerChildren: 0.15, delayChildren: 0.2 } }
+  };
+  const itemVariants = {
+    hidden: { opacity: 0, y: 20 },
+    show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
+  };
+
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
+    <div className="min-h-screen bg-background relative flex flex-col items-center justify-center p-6 overflow-hidden">
+      {/* Background Orbs */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-full bg-gradient-radial from-accent/20 to-transparent blur-[120px] pointer-events-none" />
+
       <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.5 }}
-        className="max-w-md w-full space-y-8"
+        variants={containerVariants as any}
+        initial="hidden"
+        animate="show"
+        className="max-w-md w-full space-y-8 z-10"
       >
         {/* Success Icon */}
-        <div className="flex justify-center">
-          <motion.div
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ delay: 0.2, type: 'spring', stiffness: 200 }}
-            className="w-24 h-24 bg-accent rounded-full flex items-center justify-center"
-          >
-            <CheckCircle2 className="w-12 h-12 text-white" />
-          </motion.div>
-        </div>
+        <motion.div variants={itemVariants as any} className="flex justify-center relative">
+          <div className="absolute inset-0 bg-accent/30 rounded-full blur-2xl top-4 scale-75" />
+          <div className="w-24 h-24 bg-gradient-to-br from-accent to-emerald-600 rounded-full flex items-center justify-center shadow-xl shadow-accent/20 z-10 border border-white/20">
+            <ShieldCheck className="w-12 h-12 text-white" />
+          </div>
+        </motion.div>
 
         {/* Title */}
-        <div className="text-center space-y-2">
-          <h2 className="text-3xl font-semibold">You're Protected!</h2>
-          <p className="text-muted-foreground">
-            Your {selectedPlan?.name} plan is now active
+        <motion.div variants={itemVariants as any} className="text-center space-y-2">
+          <h2 className="text-4xl font-bold tracking-tight">You're Protected!</h2>
+          <p className="text-muted-foreground text-lg">
+            Your <span className="text-foreground tracking-wide font-medium">GigKavacham {selectedPlan?.name}</span> plan is fully active.
           </p>
-        </div>
+        </motion.div>
 
-        {/* Policy Card */}
-        <Card className="p-6 bg-gradient-to-br from-primary to-primary/80 text-white">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm opacity-90">Policy Holder</p>
-                <p className="font-semibold text-lg">{userData?.name}</p>
+        {/* Digital Wallet Card */}
+        <motion.div variants={itemVariants as any} className="relative group perspective-1000">
+          <div className="absolute inset-0 bg-gradient-to-br from-primary/40 to-accent/40 rounded-3xl blur-xl opacity-50 group-hover:opacity-100 transition-opacity duration-500" />
+          
+          <div className="relative p-7 rounded-3xl bg-card border border-white/10 overflow-hidden shadow-2xl backdrop-blur-xl">
+            {/* Card Background Pattern */}
+            <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, white 1px, transparent 0)', backgroundSize: '24px 24px' }} />
+            <div className="absolute -right-20 -top-20 w-64 h-64 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
+
+            <div className="space-y-6 relative z-10">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase mb-1">Policy Holder</p>
+                  <p className="font-bold text-xl truncate max-w-[200px]">{userData?.name}</p>
+                </div>
+                <div className="w-12 h-12 bg-white/5 rounded-2xl flex items-center justify-center border border-white/10 backdrop-blur-md text-primary shadow-inner">
+                  <Shield className="w-6 h-6" />
+                </div>
               </div>
-              <Shield className="w-8 h-8 opacity-90" />
-            </div>
 
-            <div className="h-px bg-white/20"></div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-sm opacity-90">Coverage</p>
-                <p className="font-semibold">
-                  ₹{selectedPlan?.coverage.toLocaleString('en-IN')}
-                </p>
+              <div className="grid grid-cols-2 gap-4 bg-muted/30 p-4 rounded-2xl border border-white/5">
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Max Payout</p>
+                  <p className="font-bold text-lg text-primary">
+                    ₹{selectedPlan?.maxPayout.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Total Cover</p>
+                  <p className="font-bold text-lg">
+                    ₹{selectedPlan?.coverage.toLocaleString('en-IN')}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-sm opacity-90">Max Payout</p>
-                <p className="font-semibold">
-                  ₹{selectedPlan?.maxPayout.toLocaleString('en-IN')}
-                </p>
+
+              <div className="flex items-center justify-between pt-2">
+                <div>
+                  <p className="text-xs text-muted-foreground mb-0.5">Active Until</p>
+                  <p className="text-sm font-medium">April 25, 2026</p>
+                </div>
+                <div className="flex items-center gap-1.5 px-3 py-1 bg-accent/20 text-accent text-xs font-bold rounded-full border border-accent/20">
+                  <span className="w-1.5 h-1.5 bg-accent rounded-full animate-pulse" />
+                  ACTIVE
+                </div>
               </div>
-            </div>
-
-            <div className="h-px bg-white/20"></div>
-
-            <div>
-              <p className="text-sm opacity-90">Next Renewal</p>
-              <p className="font-semibold">March 25, 2026</p>
             </div>
           </div>
-        </Card>
+        </motion.div>
 
-        {/* Benefits */}
-        <div className="space-y-3">
+        {/* Benefits List */}
+        <motion.div variants={itemVariants as any} className="space-y-4 pt-4 px-2">
           <BenefitItem
             icon={<Zap className="w-5 h-5" />}
-            text="Automatic payout detection - no claims needed"
+            title="Zero-Touch Payouts"
+            description="Money credited within minutes of trigger."
           />
           <BenefitItem
             icon={<Clock className="w-5 h-5" />}
-            text="Money credited within minutes of trigger"
+            title="Always Monitoring"
+            description="Our AI tracks rain & AQI in your zone."
           />
-          <BenefitItem
-            icon={<Shield className="w-5 h-5" />}
-            text="Protected against rain, AQI, and curfews"
-          />
-        </div>
+        </motion.div>
 
         {/* CTA */}
-        <div className="space-y-3">
+        <motion.div variants={itemVariants as any} className="space-y-4 pt-4">
           <Button
             onClick={() => navigate('/dashboard')}
             size="lg"
-            className="w-full h-14"
+            className="w-full h-14 rounded-xl text-lg font-semibold shadow-lg shadow-primary/20 group"
           >
-            Go to Dashboard
+            Enter Dashboard 
+            <ExternalLink className="w-4 h-4 ml-2 opacity-50 group-hover:opacity-100 transition-opacity" />
           </Button>
 
-          <p className="text-center text-sm text-muted-foreground">
-            We'll notify you on WhatsApp for any updates
-          </p>
-        </div>
+          <Button variant="ghost" size="sm" className="w-full text-muted-foreground hover:text-foreground">
+            <Download className="w-4 h-4 mr-2" /> Download Policy Document
+          </Button>
+        </motion.div>
       </motion.div>
     </div>
   );
 }
 
-function BenefitItem({ icon, text }: { icon: React.ReactNode; text: string }) {
+function BenefitItem({ icon, title, description }: { icon: React.ReactNode; title: string, description: string }) {
   return (
-    <div className="flex items-start gap-3">
-      <div className="w-10 h-10 bg-accent/10 rounded-xl flex items-center justify-center flex-shrink-0 text-accent">
+    <div className="flex items-start gap-4 p-3 rounded-2xl hover:bg-white/5 transition-colors">
+      <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center flex-shrink-0 text-primary border border-primary/10">
         {icon}
       </div>
-      <p className="text-sm pt-2">{text}</p>
+      <div className="pt-1">
+        <h4 className="font-semibold text-sm mb-0.5">{title}</h4>
+        <p className="text-sm text-muted-foreground leading-snug">{description}</p>
+      </div>
     </div>
   );
 }
+

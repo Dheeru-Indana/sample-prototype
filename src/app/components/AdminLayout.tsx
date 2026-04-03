@@ -1,12 +1,16 @@
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { Button } from './ui/button';
-import { Shield, LayoutDashboard, Map, FileText, AlertTriangle, TrendingUp, ArrowLeft } from 'lucide-react';
+import { Shield, LayoutDashboard, Map, FileText, AlertTriangle, TrendingUp, ArrowLeft, LogOut, X } from 'lucide-react';
 import { cn } from './ui/utils';
+import { motion, AnimatePresence } from 'motion/react';
+import { useApp } from '../context/AppContext';
 
 export function AdminLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { setUserData } = useApp();
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
 
   const navItems = [
     { path: '/admin/overview', label: 'Overview', icon: LayoutDashboard },
@@ -16,10 +20,16 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     { path: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
   ];
 
+  const handleLogout = () => {
+    setUserData(null);
+    navigate('/');
+  };
+
   return (
-    <div className="min-h-screen bg-background flex">
+    <div className="min-h-screen bg-background flex font-sans selection:bg-primary/20 relative overflow-hidden">
+      <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 z-0 pointer-events-none opacity-50" />
       {/* Sidebar */}
-      <div className="w-64 bg-card border-r border-border flex flex-col">
+      <div className="w-64 bg-card/80 backdrop-blur-xl border-r border-border flex flex-col relative z-10 shadow-lg">
         {/* Logo */}
         <div className="p-6 border-b border-border">
           <div className="flex items-center gap-3">
@@ -27,7 +37,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               <Shield className="w-6 h-6 text-primary-foreground" />
             </div>
             <div>
-              <h2 className="font-semibold">Kavacham</h2>
+              <h2 className="font-semibold text-foreground">GigKavacham</h2>
               <p className="text-xs text-muted-foreground">Admin Portal</p>
             </div>
           </div>
@@ -56,23 +66,82 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        {/* Back to App */}
-        <div className="p-4 border-t border-border">
+        {/* Back to App & Logout */}
+        <div className="p-4 border-t border-border space-y-2">
           <Button
             variant="outline"
             onClick={() => navigate('/dashboard')}
-            className="w-full justify-start gap-3"
+            className="w-full justify-start gap-3 text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="w-5 h-5" />
             Worker App
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => setShowLogoutModal(true)}
+            className="w-full justify-start gap-3 text-destructive hover:text-destructive hover:bg-destructive/10"
+          >
+            <LogOut className="w-5 h-5" />
+            Logout
           </Button>
         </div>
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto bg-transparent relative z-10">
         {children}
       </div>
+
+      {/* Logout Modal */}
+      <AnimatePresence>
+        {showLogoutModal && (
+          <>
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100]"
+              onClick={() => setShowLogoutModal(false)}
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }} 
+              animate={{ opacity: 1, scale: 1, y: 0 }} 
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm bg-card border border-border shadow-2xl rounded-[2rem] p-6 z-[100] flex flex-col"
+            >
+              <div className="flex items-start justify-between mb-4">
+                <div className="w-12 h-12 bg-destructive/10 rounded-full flex items-center justify-center border border-destructive/20">
+                  <LogOut className="w-6 h-6 text-destructive" />
+                </div>
+                <button 
+                  onClick={() => setShowLogoutModal(false)} 
+                  className="w-8 h-8 rounded-full bg-muted hover:bg-muted/80 border border-border flex items-center justify-center transition-colors"
+                >
+                  <X className="w-4 h-4 text-muted-foreground" />
+                </button>
+              </div>
+              <h3 className="text-xl font-bold mb-2 text-foreground">Secure Logout</h3>
+              <p className="text-sm text-muted-foreground mb-6">Are you sure you want to end your secure session? You will be redirected to the landing page.</p>
+
+              <div className="flex gap-3">
+                <Button 
+                  variant="outline" 
+                  className="flex-1 rounded-xl h-12 border-border text-foreground hover:bg-muted" 
+                  onClick={() => setShowLogoutModal(false)}
+                >
+                  Cancel
+                </Button>
+                <Button 
+                  className="flex-1 rounded-xl h-12 bg-destructive hover:bg-destructive/90 text-white font-semibold" 
+                  onClick={handleLogout}
+                >
+                  Logout
+                </Button>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

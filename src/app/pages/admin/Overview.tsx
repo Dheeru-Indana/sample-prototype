@@ -1,11 +1,48 @@
+import { useState } from 'react';
 import { Card } from '../../components/ui/card';
+import { Button } from '../../components/ui/button';
 import { AdminLayout } from '../../components/AdminLayout';
-import { TrendingUp, TrendingDown, Users, IndianRupee, AlertCircle, Activity } from 'lucide-react';
+import { TrendingUp, TrendingDown, Users, IndianRupee, AlertCircle, Activity, PlayCircle } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { ADMIN_STATS, ADMIN_WEEKLY_PAYOUTS } from '../../lib/mock-data';
 import { motion } from 'motion/react';
+import { useApp } from '../../context/AppContext';
+import { useNavigate } from 'react-router';
+import { toast } from 'sonner';
 
 export default function AdminOverview() {
+  const { setDisruptionState } = useApp();
+  const navigate = useNavigate();
+
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [policiesChecked, setPoliciesChecked] = useState(0);
+
+  const handleSimulate = (type: 'success' | 'fraud_fail' | 'payout_fail') => {
+    setIsSimulating(true);
+    setPoliciesChecked(0);
+
+    let count = 0;
+    const interval = setInterval(() => {
+      count += Math.floor(Math.random() * 50) + 12;
+      setPoliciesChecked(count);
+      if (count >= 142) {
+         setPoliciesChecked(142);
+         clearInterval(interval);
+         setIsSimulating(false);
+         setDisruptionState({
+             dcs: 85,
+             status: 'triggered',
+             pipelineStatus: 'IDLE',
+             rainfall: type === 'success' ? 5 : 65,
+             aqi: type === 'success' ? 420 : 85,
+             orderDrop: 45,
+             simulationType: type
+         });
+         toast.success('Simulation triggered! Check Worker App Live View.');
+      }
+    }, 50);
+  };
+
   return (
     <AdminLayout>
       <div className="p-8 space-y-8">
@@ -150,6 +187,56 @@ export default function AdminOverview() {
           </motion.div>
         </div>
 
+        {/* Simulation Control Panel */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.65 }}
+        >
+          <Card className="p-6 border-primary/20 bg-primary/5">
+            <div className="flex items-center gap-3 mb-6">
+              <PlayCircle className="w-6 h-6 text-primary" />
+              <div>
+                <h3 className="font-semibold text-lg">Simulation Control Panel</h3>
+                <p className="text-sm text-muted-foreground">Trigger specific scenarios to demonstrate pipeline execution</p>
+              </div>
+              {isSimulating && (
+                <div className="ml-auto bg-primary text-primary-foreground px-4 py-2 rounded-xl flex items-center gap-2 animate-pulse">
+                  <Activity className="w-5 h-5"/>
+                  <span className="font-semibold">{policiesChecked}</span>
+                  <span className="text-sm opacity-90">Live Policies Checked</span>
+                </div>
+              )}
+            </div>
+            
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card className="p-4 flex flex-col items-start gap-4 bg-background">
+                <div>
+                  <h4 className="font-semibold text-accent">Tier 3 + AQI Trigger (Success)</h4>
+                  <p className="text-xs text-muted-foreground mt-1">Normal zero-touch pipeline execution and payout for a Tier 3 worker due to high AQI.</p>
+                </div>
+                <Button onClick={() => handleSimulate('success')} className="w-full mt-auto">Trigger Success Flow</Button>
+              </Card>
+
+              <Card className="p-4 flex flex-col items-start gap-4 bg-background">
+                <div>
+                  <h4 className="font-semibold text-destructive">Fraud Verification Failure</h4>
+                  <p className="text-xs text-muted-foreground mt-1">Triggers pipeline but fails fraud check (e.g. GPS mismatch) → Manual Review.</p>
+                </div>
+                <Button variant="destructive" onClick={() => handleSimulate('fraud_fail')} className="w-full mt-auto">Trigger Fraud Flow</Button>
+              </Card>
+
+              <Card className="p-4 flex flex-col items-start gap-4 bg-background">
+                <div>
+                  <h4 className="font-semibold text-warning">Payout Retry Flow</h4>
+                  <p className="text-xs text-muted-foreground mt-1">Passes fraud but initial UPI transfer fails. Schedules a retry.</p>
+                </div>
+                <Button variant="outline" className="w-full border-warning text-warning hover:bg-warning/10 mt-auto" onClick={() => handleSimulate('payout_fail')}>Trigger Retry Flow</Button>
+              </Card>
+            </div>
+          </Card>
+        </motion.div>
+
         {/* Recent Activity */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -255,3 +342,4 @@ function ActivityItem({
     </div>
   );
 }
+

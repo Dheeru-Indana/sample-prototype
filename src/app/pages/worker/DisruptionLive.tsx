@@ -2,134 +2,198 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { ArrowLeft, Cloud, Wind, TrendingDown, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Cloud, Wind, TrendingDown, CheckCircle2, AlertTriangle, Activity } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { cn } from '../../components/ui/utils';
+// @ts-ignore
 import confetti from 'canvas-confetti';
+import { simulatePipeline } from '../../lib/pipeline';
 
 export default function DisruptionLive() {
   const navigate = useNavigate();
-  const { disruptionState } = useApp();
-  const [showPayout, setShowPayout] = useState(false);
+  const { disruptionState, setDisruptionState } = useApp();
+  const [policiesScanned, setPoliciesScanned] = useState(0);
 
   useEffect(() => {
-    if (disruptionState.status === 'triggered' && !showPayout) {
-      setShowPayout(true);
+    if (disruptionState.status === 'triggered') {
+      const interval = setInterval(() => {
+        setPoliciesScanned((prev) => {
+          const next = prev + Math.floor(Math.random() * 400 + 100);
+          if (next > 12435 && disruptionState.pipelineStatus === 'PAYOUT_SUCCESS') {
+            clearInterval(interval);
+            return 12435;
+          }
+          return next > 12435 ? 12435 : next;
+        });
+      }, 100);
+      return () => clearInterval(interval);
+    } else {
+      setPoliciesScanned(0);
+    }
+  }, [disruptionState.status, disruptionState.pipelineStatus]);
+
+  useEffect(() => {
+    if (disruptionState.status === 'triggered' && disruptionState.pipelineStatus === 'IDLE') {
+      simulatePipeline(
+        setDisruptionState, 
+        disruptionState.simulationType === 'fraud_fail', 
+        disruptionState.simulationType === 'payout_fail'
+      );
+    }
+    
+    if (disruptionState.pipelineStatus === 'PAYOUT_SUCCESS') {
       confetti({
         particleCount: 150,
         spread: 70,
         origin: { y: 0.6 },
       });
-    } else if (disruptionState.status !== 'triggered') {
-      setShowPayout(false);
     }
-  }, [disruptionState.status]);
+  }, [disruptionState.status, disruptionState.pipelineStatus, setDisruptionState]);
 
   const getStatusColor = () => {
     switch (disruptionState.status) {
       case 'safe':
-        return 'bg-accent';
+        return 'bg-accent border-accent/30 text-accent-foreground shadow-[0_0_20px_rgba(34,197,94,0.3)]';
       case 'risk':
-        return 'bg-warning';
+        return 'bg-warning border-warning/30 text-warning-foreground shadow-[0_0_20px_rgba(234,179,8,0.3)]';
       case 'triggered':
-        return 'bg-destructive';
+        return 'bg-destructive border-destructive/30 text-destructive-foreground shadow-[0_0_20px_rgba(239,68,68,0.3)]';
+    }
+  };
+
+  const getStatusBg = () => {
+    switch (disruptionState.status) {
+      case 'safe': return 'bg-accent/10';
+      case 'risk': return 'bg-warning/10';
+      case 'triggered': return 'bg-destructive/10';
     }
   };
 
   const getStatusText = () => {
     switch (disruptionState.status) {
-      case 'safe':
-        return 'Normal Conditions';
-      case 'risk':
-        return 'Warning - High Risk';
-      case 'triggered':
-        return 'Payout Triggered!';
+      case 'safe': return 'Stable Environment';
+      case 'risk': return 'DCS Anomaly Detected';
+      case 'triggered': return 'Trigger Mode Active';
     }
   };
 
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    show: { opacity: 1, transition: { staggerChildren: 0.1 } }
+  } as any;
+  const itemVariants = {
+    hidden: { opacity: 0, scale: 0.95, y: 10 },
+    show: { opacity: 1, scale: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
+  } as any;
+
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background relative overflow-hidden pb-12 font-sans selection:bg-primary/20">
+      <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 z-0 pointer-events-none opacity-50" />
+      {/* Ambient Glows */}
+      <div className={cn("absolute top-0 right-0 w-[500px] h-[500px] rounded-full blur-[120px] pointer-events-none z-0 transition-colors duration-1000", getStatusBg(), "opacity-30")} />
+      
       {/* Header */}
-      <div className="bg-gradient-to-br from-primary to-primary/80 text-white p-6 pb-8 rounded-b-3xl">
+      <div className="pt-8 px-6 pb-6 border-b border-border bg-background/50 backdrop-blur-md sticky top-0 z-40">
         <div className="flex items-center gap-4 mb-6">
           <Button
             variant="ghost"
             size="icon"
             onClick={() => navigate(-1)}
-            className="text-white hover:bg-white/10 rounded-full"
+            className="rounded-full bg-card/60 border border-border hover:bg-muted transition-all text-foreground w-11 h-11 shadow-sm"
           >
             <ArrowLeft className="w-5 h-5" />
           </Button>
-          <h1 className="text-2xl font-semibold">Live Disruption Monitor</h1>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground mb-0.5">Live Oracle</h1>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Real-time Telemetry</p>
+          </div>
         </div>
 
         {/* Status Badge */}
-        <div className={cn('p-4 rounded-2xl text-center', getStatusColor())}>
-          <p className="text-sm opacity-90 mb-1">Current Status</p>
-          <p className="text-xl font-bold">{getStatusText()}</p>
-        </div>
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+          <div className={cn('p-5 rounded-[1.5rem] text-center border overflow-hidden relative group', getStatusColor())}>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
+            <div className="relative z-10 flex flex-col items-center justify-center">
+              <Activity className="w-5 h-5 mb-2 opacity-80 animate-pulse" />
+              <p className="text-sm font-semibold opacity-90 uppercase tracking-widest mb-1 leading-none">{disruptionState.status}</p>
+              <p className="text-xl font-extrabold tracking-tight">{getStatusText()}</p>
+            </div>
+          </div>
+        </motion.div>
       </div>
 
       {/* Content */}
-      <div className="p-6 space-y-6 -mt-4">
+      <motion.div 
+        variants={containerVariants}
+        initial="hidden"
+        animate="show"
+        className="p-6 space-y-6"
+      >
         {/* DCS Progress */}
-        <Card className="p-6">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold">Disruption Condition Score</h3>
-              <span className="text-2xl font-bold text-primary">{disruptionState.dcs}/100</span>
-            </div>
+        <motion.div variants={itemVariants} className="relative z-10">
+          <Card className="p-6 bg-card/80 backdrop-blur-xl border-border rounded-[1.5rem] shadow-sm hover:shadow-md transition-all">
+            <div className="space-y-4">
+              <div className="flex items-end justify-between">
+                <div>
+                   <h3 className="text-lg font-bold tracking-tight mb-1 text-foreground">Disruption Core</h3>
+                   <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">DCS Aggregate</p>
+                </div>
+                <span className="text-4xl font-extrabold text-foreground tracking-tighter">
+                  {disruptionState.dcs}<span className="text-lg text-muted-foreground font-medium">/100</span>
+                </span>
+              </div>
 
-            <div className="h-4 bg-muted rounded-full overflow-hidden">
-              <motion.div
-                className={cn(
-                  'h-full transition-colors',
-                  disruptionState.status === 'safe' && 'bg-accent',
-                  disruptionState.status === 'risk' && 'bg-warning',
-                  disruptionState.status === 'triggered' && 'bg-destructive'
-                )}
-                initial={{ width: 0 }}
-                animate={{ width: `${disruptionState.dcs}%` }}
-                transition={{ duration: 0.8 }}
-              />
-            </div>
+              <div className="relative h-4 bg-muted border border-border rounded-full overflow-hidden shadow-inner">
+                <motion.div
+                  className={cn(
+                    'absolute inset-y-0 left-0 transition-colors',
+                    disruptionState.status === 'safe' && 'bg-accent shadow-[0_0_10px_currentColor]',
+                    disruptionState.status === 'risk' && 'bg-warning shadow-[0_0_10px_currentColor]',
+                    disruptionState.status === 'triggered' && 'bg-destructive shadow-[0_0_10px_currentColor]'
+                  )}
+                  initial={{ width: 0 }}
+                  animate={{ width: `${disruptionState.dcs}%` }}
+                  transition={{ duration: 0.8, ease: "easeOut" }}
+                />
+              </div>
 
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>0 - Safe</span>
-              <span>50 - Risk</span>
-              <span>80+ - Trigger</span>
+              <div className="flex justify-between text-[11px] font-bold tracking-wider uppercase text-muted-foreground mt-2">
+                <span>0 — Safe</span>
+                <span>50 — Risk</span>
+                <span>80+ — Trigger</span>
+              </div>
             </div>
-          </div>
-        </Card>
+          </Card>
+        </motion.div>
 
         {/* Indicators */}
-        <div className="space-y-3">
-          <h3 className="font-semibold">Live Indicators</h3>
+        <motion.div variants={itemVariants} className="space-y-3 relative z-10">
+          <h3 className="font-bold tracking-tight text-lg mb-4 text-foreground">Telemetry Streams</h3>
 
           <IndicatorCard
             icon={<Cloud className="w-5 h-5" />}
-            label="Rainfall"
-            value={`${disruptionState.rainfall}mm/hr`}
+            label="Precipitation"
+            value={`${disruptionState.rainfall}mm/h`}
             severity={disruptionState.rainfall > 50 ? 'high' : disruptionState.rainfall > 20 ? 'medium' : 'low'}
           />
 
           <IndicatorCard
             icon={<Wind className="w-5 h-5" />}
-            label="Air Quality Index"
+            label="Air Quality"
             value={disruptionState.aqi.toString()}
             severity={disruptionState.aqi > 300 ? 'high' : disruptionState.aqi > 200 ? 'medium' : 'low'}
           />
 
           <IndicatorCard
             icon={<TrendingDown className="w-5 h-5" />}
-            label="Order Drop"
+            label="Demand Volatility"
             value={`${disruptionState.orderDrop}%`}
             severity={disruptionState.orderDrop > 60 ? 'high' : disruptionState.orderDrop > 30 ? 'medium' : 'low'}
           />
-        </div>
+        </motion.div>
 
-        {/* Status Messages */}
+        {/* Status Messages / Pipeline */}
         <AnimatePresence mode="wait">
           {disruptionState.status === 'safe' && (
             <motion.div
@@ -138,13 +202,15 @@ export default function DisruptionLive() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
             >
-              <Card className="p-6 bg-accent/5 border-accent/20">
+              <Card className="p-6 bg-accent/5 border-accent/20 rounded-[1.5rem] shadow-sm mt-4">
                 <div className="flex items-start gap-4">
-                  <CheckCircle2 className="w-6 h-6 text-accent flex-shrink-0" />
-                  <div>
-                    <h4 className="font-semibold mb-1">All Clear</h4>
-                    <p className="text-sm text-muted-foreground">
-                      Conditions are normal in your zone. Good time to work!
+                  <div className="w-10 h-10 rounded-full bg-accent/10 flex items-center justify-center flex-shrink-0 animate-pulse border border-accent/20">
+                     <CheckCircle2 className="w-5 h-5 text-accent" />
+                  </div>
+                  <div className="mt-0.5">
+                    <h4 className="font-bold tracking-tight text-foreground mb-1">Signals Nominal</h4>
+                    <p className="text-[13px] font-medium text-muted-foreground leading-relaxed">
+                      Micro-climates and order volumes are well within operating parameters. Shield algorithms are in passive monitoring mode.
                     </p>
                   </div>
                 </div>
@@ -159,13 +225,15 @@ export default function DisruptionLive() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
             >
-              <Card className="p-6 bg-warning/5 border-warning/20">
+              <Card className="p-6 bg-warning/5 border-warning/20 rounded-[1.5rem] shadow-sm mt-4">
                 <div className="flex items-start gap-4">
-                  <AlertTriangle className="w-6 h-6 text-warning flex-shrink-0" />
-                  <div>
-                    <h4 className="font-semibold mb-1">Risk Alert</h4>
-                    <p className="text-sm text-muted-foreground">
-                      Conditions are worsening. We're monitoring closely. Stay safe!
+                  <div className="w-10 h-10 rounded-full bg-warning/10 flex items-center justify-center flex-shrink-0 animate-bounce border border-warning/20">
+                     <AlertTriangle className="w-5 h-5 text-warning" />
+                  </div>
+                  <div className="mt-0.5">
+                    <h4 className="font-bold tracking-tight text-foreground mb-1">Pattern Deviation</h4>
+                    <p className="text-[13px] font-medium text-muted-foreground leading-relaxed">
+                      Telemetry indicates rising volatility. Threat model updated. Payout subsystems spinning up in standby mode.
                     </p>
                   </div>
                 </div>
@@ -173,52 +241,76 @@ export default function DisruptionLive() {
             </motion.div>
           )}
 
-          {disruptionState.status === 'triggered' && showPayout && (
+          {disruptionState.status === 'triggered' && (
             <motion.div
-              key="triggered"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
+              key="pipeline"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="mt-6"
             >
-              <Card className="p-6 bg-accent border-accent text-white">
-                <div className="text-center space-y-4">
-                  <motion.div
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ delay: 0.2, type: 'spring', stiffness: 200 }}
-                    className="flex justify-center"
-                  >
-                    <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center">
-                      <CheckCircle2 className="w-10 h-10" />
-                    </div>
-                  </motion.div>
-
+              <Card className="p-6 bg-card/80 backdrop-blur-xl border-border rounded-[1.5rem] relative overflow-hidden shadow-2xl">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-[50px] pointer-events-none" />
+                <div className="flex justify-between items-start mb-8 relative z-10">
                   <div>
-                    <h4 className="text-2xl font-bold mb-2">Payout Triggered!</h4>
-                    <p className="text-lg opacity-90">₹600 credited to your account</p>
+                     <h3 className="font-bold tracking-tight text-lg flex items-center gap-2.5 mb-1 text-foreground">
+                       <span className="relative flex h-3 w-3">
+                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                         <span className="relative inline-flex rounded-full h-3 w-3 bg-primary"></span>
+                       </span>
+                       Settlement Engine
+                     </h3>
+                     <p className="text-xs text-muted-foreground uppercase tracking-widest font-semibold">Zero-Touch Pipeline</p>
                   </div>
-
-                  <Button
-                    onClick={() => navigate('/claims-history')}
-                    variant="secondary"
-                    size="lg"
-                    className="w-full"
-                  >
-                    View Claim Details
-                  </Button>
+                  <div className="text-right bg-muted/50 p-2 rounded-xl border border-border">
+                    <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider mb-1">Analyzed</p>
+                    <p className="text-2xl font-black font-mono text-primary leading-none tracking-tighter">{policiesScanned.toLocaleString()}</p>
+                  </div>
                 </div>
+                
+                <div className="relative border-l-2 border-border ml-4 space-y-8 pb-4 z-10">
+                  
+                  <PipelineStep 
+                    title="DCS Threshold Exceeded"
+                    subtitle="Condition >= 80 verified in geospatial zone"
+                    isActive={['TRIGGERED', 'POLICY_CHECKED', 'FRAUD_PENDING', 'FRAUD_PASSED', 'PAYOUT_INITIATED', 'PAYOUT_SUCCESS'].includes(disruptionState.pipelineStatus)}
+                  />
+
+                  <PipelineStep 
+                    title="Policy Ledger Match"
+                    subtitle="Validating active coverage and shield state"
+                    isActive={['POLICY_CHECKED', 'FRAUD_PENDING', 'FRAUD_PASSED', 'PAYOUT_INITIATED', 'PAYOUT_SUCCESS'].includes(disruptionState.pipelineStatus)}
+                  />
+
+                  <PipelineStep 
+                    title="Fraud/Oracle Verification"
+                    subtitle="Checking GPS & platform API signatures"
+                    isActive={['FRAUD_PENDING', 'FRAUD_PASSED', 'PAYOUT_INITIATED', 'PAYOUT_SUCCESS'].includes(disruptionState.pipelineStatus)}
+                    isLoading={disruptionState.pipelineStatus === 'FRAUD_PENDING'}
+                  />
+
+                  <PipelineStep 
+                    title="Liquidity Released"
+                    subtitle={['PAYOUT_SUCCESS'].includes(disruptionState.pipelineStatus) ? '₹600 credited instantly via UPI' : 'Processing transfer request...'}
+                    isActive={['PAYOUT_INITIATED', 'PAYOUT_SUCCESS'].includes(disruptionState.pipelineStatus)}
+                    isLoading={disruptionState.pipelineStatus === 'PAYOUT_INITIATED'}
+                    isFinal={true}
+                  />
+                  
+                </div>
+
+                {disruptionState.pipelineStatus === 'PAYOUT_SUCCESS' && (
+                  <motion.div initial={{ opacity: 0, scale: 0.95, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="mt-8 relative z-10 border-t border-border pt-6">
+                    <Button onClick={() => navigate('/claims-history')} className="w-full h-12 rounded-xl font-bold tracking-wide">
+                      View Transaction Hash
+                    </Button>
+                  </motion.div>
+                )}
               </Card>
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* Info */}
-        <Card className="p-4 bg-muted/50">
-          <p className="text-sm text-center">
-            💡 Updates every 15 minutes. You'll receive a notification when status changes.
-          </p>
-        </Card>
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -236,37 +328,59 @@ function IndicatorCard({
 }) {
   const getSeverityColor = () => {
     switch (severity) {
-      case 'low':
-        return 'border-accent/20 bg-accent/5';
-      case 'medium':
-        return 'border-warning/20 bg-warning/5';
-      case 'high':
-        return 'border-destructive/20 bg-destructive/5';
+      case 'low': return 'border-accent/10 bg-accent/5 hover:bg-accent/10';
+      case 'medium': return 'border-warning/10 bg-warning/5 hover:bg-warning/10';
+      case 'high': return 'border-destructive/10 bg-destructive/5 hover:bg-destructive/10';
     }
   };
 
   const getSeverityTextColor = () => {
     switch (severity) {
-      case 'low':
-        return 'text-accent';
-      case 'medium':
-        return 'text-warning';
-      case 'high':
-        return 'text-destructive';
+      case 'low': return 'text-accent';
+      case 'medium': return 'text-warning';
+      case 'high': return 'text-destructive';
     }
   };
 
   return (
-    <Card className={cn('p-4', getSeverityColor())}>
+    <Card className={cn('p-4 rounded-2xl transition-colors duration-300 border shadow-sm', getSeverityColor())}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', getSeverityTextColor())}>
+          <div className={cn('w-10 h-10 rounded-[10px] flex items-center justify-center bg-background border border-border shadow-inner', getSeverityTextColor())}>
             {icon}
           </div>
-          <span className="font-medium">{label}</span>
+          <span className="font-bold tracking-tight text-foreground/90 text-[15px]">{label}</span>
         </div>
-        <span className={cn('text-xl font-bold', getSeverityTextColor())}>{value}</span>
+        <span className={cn('text-xl font-extrabold tracking-tighter drop-shadow-sm', getSeverityTextColor())}>{value}</span>
       </div>
     </Card>
   );
 }
+
+function PipelineStep({
+  title, subtitle, isActive, isLoading, isFinal
+}: {
+  title: string; subtitle: string; isActive: boolean; isLoading?: boolean; isFinal?: boolean
+}) {
+  return (
+    <div className="relative pl-8">
+      <div className={cn(
+        "absolute -left-[24px] top-1 w-12 h-12 rounded-full flex items-center justify-center border-4 border-card transition-colors duration-500 shadow-sm",
+        isActive ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
+      )}>
+        {isLoading ? (
+          <div className="w-5 h-5 rounded-full border-[3px] border-primary-foreground/30 border-t-primary-foreground animate-spin"/>
+        ) : isActive ? (
+          <CheckCircle2 className="w-6 h-6" />
+        ) : (
+          <div className="w-2.5 h-2.5 rounded-full bg-border" />
+        )}
+      </div>
+      <div className={cn("transition-all duration-500 pt-1", isActive ? 'opacity-100 translate-x-0' : 'opacity-40 -translate-x-2')}>
+        <h4 className="font-bold tracking-tight text-[15px] text-foreground">{title}</h4>
+        <p className="text-[13px] font-medium text-muted-foreground mt-0.5 max-w-[90%] leading-relaxed">{subtitle}</p>
+      </div>
+    </div>
+  );
+}
+

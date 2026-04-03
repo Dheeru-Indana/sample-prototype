@@ -5,8 +5,11 @@ import { Card } from '../../components/ui/card';
 import { ArrowLeft, Check, Shield } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
-import { PLANS } from '../../lib/mock-data';
+import { PLANS, ZONES, TIER_FACTORS } from '../../lib/mock-data';
 import { cn } from '../../components/ui/utils';
+import { AIPanel } from '../../components/AIPanel';
+import { calculateRisk } from '../../services/riskEngine';
+import { calculatePremium } from '../../services/pricingEngine';
 
 export default function PlanSelection() {
   const navigate = useNavigate();
@@ -56,22 +59,61 @@ export default function PlanSelection() {
 
           {/* Plans */}
           <div className="space-y-4">
-            {PLANS.map((plan) => (
-              <PlanCard
-                key={plan.id}
-                plan={plan}
-                isSelected={selectedPlan === plan.id}
-                onClick={() => setSelectedPlan(plan.id)}
-              />
-            ))}
+            {PLANS.map((plan) => {
+              // Calculate Premium dynamically using AI Engines
+              const cityZones = userData?.city ? ZONES[userData.city as keyof typeof ZONES] || [] : [];
+              const zoneData: any = cityZones.find(z => z.id === userData?.zone);
+              
+              const floodRisk = zoneData?.zoneFloodRiskScore || 0.5;
+              const aqiRisk = zoneData?.zoneAqiRiskScore || 0.5;
+              const actualAqi = aqiRisk * 500;
+
+              const riskResult = calculateRisk({
+                zoneId: userData?.zone || 'ZONE',
+                rainfall: 10,
+                aqi: actualAqi,
+                heatIndex: 4,
+                floodRiskScore: floodRisk,
+                trafficDensity: 0.6,
+                orderDropRate: 5
+              });
+
+              const pricingResult = calculatePremium({
+                basePrice: plan.price,
+                riskScore: riskResult.riskScore,
+                floodRiskScore: floodRisk,
+                aqiAvg: actualAqi,
+                disruptionHistory: 'LOW'
+              });
+
+              const tierData = TIER_FACTORS[userData?.cityTier || 3] || TIER_FACTORS[3];
+              const tierFactor = tierData.factor;
+              
+              // Cap coverage/payout based on tier
+              const adjustedCoverage = Math.round(plan.coverage * tierFactor);
+              const adjustedMaxPayout = Math.min(plan.maxPayout, tierData.maxPayout);
+
+              return (
+                <PlanCard
+                  key={plan.id}
+                  plan={plan}
+                  calculatedPremium={pricingResult.premium}
+                  adjustedCoverage={adjustedCoverage}
+                  adjustedMaxPayout={adjustedMaxPayout}
+                  breakdown={pricingResult.breakdown}
+                  isSelected={selectedPlan === plan.id}
+                  onClick={() => setSelectedPlan(plan.id)}
+                />
+              );
+            })}
           </div>
 
-          {/* Info */}
-          <Card className="p-4 bg-muted/50">
-            <p className="text-sm text-center">
-              💡 You can change or cancel your plan anytime
-            </p>
-          </Card>
+          {/* AI Pricing Info */}
+          <AIPanel title="AI Pricing Engine">
+            {PLANS.find(p => p.id === selectedPlan) 
+              ? `Dynamic premium applied. We actively monitor risk in your Tier ${userData?.cityTier || 3} zone. Based on hyper-local data (Flood Risk, AQI, Traffic), our engine has automatically optimized your final premium to guarantee fair coverage.`
+              : `We actively monitor risk in Tier ${userData?.cityTier || 3} zones and dynamically adjust pricing.`}
+          </AIPanel>
         </motion.div>
       </div>
 
@@ -93,10 +135,18 @@ export default function PlanSelection() {
 
 function PlanCard({
   plan,
+  calculatedPremium,
+  adjustedCoverage,
+  adjustedMaxPayout,
+  breakdown,
   isSelected,
   onClick,
 }: {
   plan: typeof PLANS[0];
+  calculatedPremium: number;
+  adjustedCoverage: number;
+  adjustedMaxPayout: number;
+  breakdown: { basePrice: number; riskAdjustment: number; discounts: { rule: string; amount: number }[] };
   isSelected: boolean;
   onClick: () => void;
 }) {
@@ -140,14 +190,32 @@ function PlanCard({
 
         {/* Price */}
         <div className="flex items-baseline gap-2">
-          <span className="text-3xl font-bold">₹{plan.price}</span>
+          <span className="text-3xl font-bold">₹{calculatedPremium}</span>
           <span className="text-muted-foreground">/week</span>
+          {calculatedPremium !== plan.price && (
+            <span className="text-xs line-through text-muted-foreground ml-2">₹{plan.price}</span>
+          )}
         </div>
+
+        {/* Factors Breakdown (Visible when selected) */}
+        {isSelected && (
+          <div className="bg-background rounded-lg p-3 text-xs space-y-1 mb-2 border border-border">
+            <p className="font-semibold text-muted-foreground mb-1">Premium Breakdown AI</p>
+            <div className="flex justify-between"><span>Base Coverage</span><span>₹{breakdown.basePrice}</span></div>
+            <div className="flex justify-between text-warning"><span>Zone Risk Adjustment</span><span>+₹{breakdown.riskAdjustment}</span></div>
+            {breakdown.discounts.map((discount, i) => (
+               <div key={i} className="flex justify-between text-accent"><span>{discount.rule}</span><span>-₹{discount.amount}</span></div>
+            ))}
+            <div className="flex justify-between border-t border-border mt-1 pt-1 font-semibold text-foreground">
+              <span>Final Weekly Premium</span><span>₹{calculatedPremium}</span>
+            </div>
+          </div>
+        )}
 
         {/* Features */}
         <div className="space-y-2">
-          <FeatureItem text={`Weekly coverage: ₹${plan.coverage.toLocaleString('en-IN')}`} />
-          <FeatureItem text={`Max payout per event: ₹${plan.maxPayout.toLocaleString('en-IN')}`} />
+          <FeatureItem text={`Weekly coverage: ₹${adjustedCoverage.toLocaleString('en-IN')}`} />
+          <FeatureItem text={`Max payout per event: ₹${adjustedMaxPayout.toLocaleString('en-IN')}`} />
           <FeatureItem text={`Triggers: ${plan.triggers.join(', ')}`} />
         </div>
       </div>
@@ -163,3 +231,4 @@ function FeatureItem({ text }: { text: string }) {
     </div>
   );
 }
+

@@ -1,7 +1,6 @@
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
-import { Card } from '../../components/ui/card';
-import { ArrowLeft, TrendingDown, TrendingUp, Cloud, Wind } from 'lucide-react';
+import { ArrowLeft, TrendingDown, TrendingUp, CloudLightning, Activity, Umbrella } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 
@@ -11,134 +10,159 @@ export default function IncomeSandbox() {
 
   // Mock calculations
   const weeklyEarnings = userData?.weeklyEarnings || 5000;
-  const estimatedLosses = Math.round(weeklyEarnings * 0.18); // 18% average loss
-  const potentialProtection = Math.round(weeklyEarnings * 0.15); // 15% protection
+  // Make it highly realistic: 3 wet days / highly disrupted
+  const estimatedLosses = Math.round(weeklyEarnings * 0.22); 
+  const potentialProtection = Math.round(weeklyEarnings * 0.20); 
+
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    show: {
+      opacity: 1,
+      transition: { staggerChildren: 0.15 }
+    }
+  };
+
+  const itemVariants = {
+    hidden: { opacity: 0, y: 20 },
+    show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
+  };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className="min-h-screen bg-background relative flex flex-col pt-4 overflow-hidden">
+      {/* Background glow */}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[100%] bg-gradient-radial from-primary/10 to-transparent blur-[100px] pointer-events-none" />
+
       {/* Header */}
-      <div className="p-4 flex items-center gap-4">
+      <div className="px-6 py-4 flex items-center justify-between z-10 relative">
         <Button
           variant="ghost"
           size="icon"
           onClick={() => navigate(-1)}
-          className="rounded-full"
+          className="rounded-full hover:bg-white/5 bg-black/20 backdrop-blur-sm"
         >
           <ArrowLeft className="w-5 h-5" />
         </Button>
-        <div className="flex-1">
-          <div className="h-2 bg-muted rounded-full overflow-hidden">
-            <div className="h-full bg-primary w-2/4 transition-all duration-300"></div>
-          </div>
+        <div className="px-4 py-1.5 rounded-full bg-card/60 border border-white/10 backdrop-blur-md text-xs font-semibold tracking-widest uppercase text-muted-foreground mr-2">
+          Impact Report
         </div>
       </div>
 
       {/* Content */}
-      <div className="flex-1 p-6 overflow-auto">
+      <div className="flex-1 px-6 pb-28 overflow-x-hidden z-10">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="max-w-md mx-auto space-y-8"
+          variants={containerVariants as any}
+          initial="hidden"
+          animate="show"
+          className="max-w-md mx-auto space-y-6"
         >
           {/* Title */}
-          <div className="text-center space-y-2">
-            <h2 className="text-3xl font-semibold">Your Income Protection</h2>
-            <p className="text-muted-foreground">
-              Here's how Kavacham can help you
+          <motion.div variants={itemVariants as any} className="pt-2 pb-4">
+            <h2 className="text-3xl font-bold tracking-tight mb-2">The Hidden Cost <br/>of Bad Days</h2>
+            <p className="text-muted-foreground text-lg">
+              Here's how disruptions impact <span className="text-foreground font-medium">{userData?.zone?.replace('-', ' ') || "your zone"}</span>.
             </p>
+          </motion.div>
+
+          {/* Cards Flex */}
+          <div className="space-y-4">
+            {/* Estimated Losses */}
+            <motion.div variants={itemVariants as any} className="relative group">
+              <div className="absolute inset-0 bg-destructive/20 rounded-[2rem] blur-xl opacity-50 group-hover:opacity-100 transition-opacity duration-500" />
+              <div className="relative p-6 rounded-[2rem] bg-card border border-destructive/20 overflow-hidden">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-destructive/10 rounded-full blur-2xl -translate-y-1/2 translate-x-1/4" />
+                <div className="flex items-start gap-5 relative z-10">
+                  <div className="w-14 h-14 bg-destructive/10 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-inner">
+                    <TrendingDown className="w-7 h-7 text-destructive" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-lg mb-1">Estimated Losses</h3>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      Avg. lost income in the last 30 days due to triggers.
+                    </p>
+                    <div className="text-4xl font-bold text-destructive tracking-tight">
+                      ₹{estimatedLosses.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* Potential Benefits */}
+            <motion.div variants={itemVariants as any} className="relative group mt-6">
+              <div className="absolute inset-0 bg-primary/20 rounded-[2rem] blur-xl opacity-50 group-hover:opacity-100 transition-opacity duration-500" />
+              <div className="relative p-6 rounded-[2rem] bg-card border border-primary/20 overflow-hidden">
+                <div className="absolute bottom-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-2xl translate-y-1/2 translate-x-1/4" />
+                <div className="flex items-start gap-5 relative z-10">
+                  <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-inner shadow-primary/20 bg-gradient-to-br from-primary/20 to-transparent">
+                    <TrendingUp className="w-7 h-7 text-primary" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-lg mb-1">GigKavacham Payout</h3>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      What you could have automatically recovered.
+                    </p>
+                    <div className="text-4xl font-bold text-primary tracking-tight drop-shadow-sm">
+                      ₹{potentialProtection.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
           </div>
 
-          {/* Estimated Losses */}
-          <Card className="p-6 bg-destructive/5 border-destructive/20">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 bg-destructive/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                <TrendingDown className="w-6 h-6 text-destructive" />
-              </div>
-              <div className="flex-1">
-                <h3 className="font-semibold mb-1">Estimated Past Losses</h3>
-                <p className="text-sm text-muted-foreground mb-3">
-                  Based on disruptions in your zone last month
-                </p>
-                <div className="text-3xl font-bold text-destructive">
-                  ₹{estimatedLosses.toLocaleString('en-IN')}
-                </div>
-              </div>
+          {/* Common Triggers Grid */}
+          <motion.div variants={itemVariants as any} className="pt-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-lg">Top Disruption Events</h3>
+              <span className="text-xs bg-muted px-2 py-1 rounded text-muted-foreground">LAST 30 DAYS</span>
             </div>
-          </Card>
-
-          {/* Potential Benefits */}
-          <Card className="p-6 bg-accent/5 border-accent/20">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 bg-accent/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                <TrendingUp className="w-6 h-6 text-accent" />
-              </div>
-              <div className="flex-1">
-                <h3 className="font-semibold mb-1">Potential Benefits</h3>
-                <p className="text-sm text-muted-foreground mb-3">
-                  What you could have earned with Kavacham
-                </p>
-                <div className="text-3xl font-bold text-accent">
-                  ₹{potentialProtection.toLocaleString('en-IN')}
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          {/* Common Triggers */}
-          <div className="space-y-4">
-            <h3 className="font-semibold">Common Triggers in Your Zone</h3>
             
             <div className="grid grid-cols-2 gap-3">
-              <TriggerCard
-                icon={<Cloud className="w-5 h-5" />}
-                label="Heavy Rain"
-                count="4 days"
-              />
-              <TriggerCard
-                icon={<Wind className="w-5 h-5" />}
-                label="Poor AQI"
-                count="6 days"
-              />
+              <div className="p-4 rounded-2xl bg-card border border-white/5 flex flex-col items-center justify-center text-center gap-2 relative overflow-hidden group">
+                <div className="absolute inset-0 bg-gradient-to-t from-blue-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                <CloudLightning className="w-8 h-8 text-blue-400 mb-1" />
+                <div>
+                  <div className="text-sm font-medium">Extreme Rain</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">3 Payout Days</div>
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-card border border-white/5 flex flex-col items-center justify-center text-center gap-2 relative overflow-hidden group">
+                <div className="absolute inset-0 bg-gradient-to-t from-orange-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                <Activity className="w-8 h-8 text-orange-400 mb-1" />
+                <div>
+                  <div className="text-sm font-medium">Severe AQI</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">2 Payout Days</div>
+                </div>
+              </div>
             </div>
+          </motion.div>
 
-            <p className="text-sm text-muted-foreground text-center pt-2">
-              Last month in {userData?.zone?.replace('-', ' ').replace(/\b\w/g, (l) => l.toUpperCase())}
-            </p>
-          </div>
+          <motion.div variants={itemVariants as any} className="pt-4">
+             <div className="p-4 rounded-xl bg-card border border-white/10 flex gap-4 items-center">
+                <div className="p-2 bg-yellow-500/10 text-yellow-500 rounded-full">
+                  <Umbrella className="w-5 h-5" />
+                </div>
+                <p className="text-sm text-muted-foreground leading-relaxed flex-1">
+                  Don't lose a day's wage just because the city stops. GigKavacham pays you <strong>automatically</strong> when triggers are hit.
+                </p>
+             </div>
+          </motion.div>
+        </motion.div>
+      </div>
 
-          {/* Info */}
-          <Card className="p-4 bg-primary/5 border-primary/20">
-            <p className="text-sm text-center">
-              💡 With Kavacham, you would have received automatic payouts on these disruption days
-            </p>
-          </Card>
-
-          {/* CTA */}
+      {/* Floating Action Button */}
+      <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background to-transparent z-20">
+        <div className="max-w-md mx-auto">
           <Button
             onClick={() => navigate('/onboarding/plans')}
             size="lg"
-            className="w-full h-14"
+            className="w-full h-14 rounded-xl text-lg font-semibold shadow-lg shadow-primary/20 group"
           >
-            See Protection Plans
+            Review Protection Plans
           </Button>
-        </motion.div>
+        </div>
       </div>
     </div>
   );
 }
 
-function TriggerCard({ icon, label, count }: { icon: React.ReactNode; label: string; count: string }) {
-  return (
-    <Card className="p-4">
-      <div className="flex flex-col items-center text-center gap-2">
-        <div className="w-10 h-10 bg-muted rounded-xl flex items-center justify-center text-primary">
-          {icon}
-        </div>
-        <div>
-          <div className="text-xs text-muted-foreground">{label}</div>
-          <div className="font-semibold">{count}</div>
-        </div>
-      </div>
-    </Card>
-  );
-}

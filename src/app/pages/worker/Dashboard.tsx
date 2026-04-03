@@ -1,18 +1,25 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { Bell, Shield, Activity, FileText, Settings, Eye, TrendingUp } from 'lucide-react';
-import { motion } from 'motion/react';
+import { Bell, Shield, Activity, FileText, Settings, Eye, TrendingUp, Sparkles, LogOut, X } from 'lucide-react';
+import { motion, animate, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { PLANS, MOCK_CLAIMS } from '../../lib/mock-data';
 import { cn } from '../../components/ui/utils';
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { userData, disruptionState, toggleDisruptionDemo } = useApp();
+  const { userData, setUserData, disruptionState, toggleDisruptionDemo, policies } = useApp();
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  const selectedPlan = PLANS.find((p) => p.id === userData?.selectedPlan);
+  const activePolicy = policies.length > 0 ? policies[policies.length - 1] : null;
+  const selectedPlan = PLANS.find((p) => p.id === activePolicy?.planId || p.id === userData?.selectedPlan);
   const totalPayouts = MOCK_CLAIMS.reduce((sum, claim) => sum + claim.amount, 0);
+
+  const daysToRenewal = activePolicy 
+    ? Math.max(0, Math.ceil((new Date(activePolicy.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+    : 0;
 
   const getStatusColor = () => {
     switch (disruptionState.status) {
@@ -36,150 +43,327 @@ export default function Dashboard() {
     }
   };
 
+  const getStatusBgColor = () => {
+    switch (disruptionState.status) {
+      case 'safe':
+        return 'bg-accent';
+      case 'risk':
+        return 'bg-warning';
+      case 'triggered':
+        return 'bg-destructive';
+    }
+  };
+
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    show: { opacity: 1, transition: { staggerChildren: 0.1 } }
+  } as any;
+  const itemVariants = {
+    hidden: { opacity: 0, y: 15 },
+    show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
+  } as any;
+
   return (
-    <div className="min-h-screen bg-background pb-20">
+    <div className="min-h-screen bg-background pb-24 relative overflow-hidden font-sans selection:bg-primary/20">
+      {/* Background ambient light */}
+      <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 z-0 pointer-events-none opacity-50" />
+      <div className="absolute top-0 left-0 right-0 h-[400px] bg-gradient-to-b from-primary/10 via-background to-background pointer-events-none -z-10" />
+
       {/* Header */}
-      <div className="bg-gradient-to-br from-primary to-primary/80 text-white p-6 pb-8 rounded-b-3xl">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <p className="text-sm opacity-90">Good morning,</p>
-            <h1 className="text-2xl font-semibold">{userData?.name}</h1>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => navigate('/notifications')}
-            className="text-white hover:bg-white/10 rounded-full"
-          >
-            <Bell className="w-5 h-5" />
-          </Button>
+      <div className="pt-8 px-6 pb-6 relative z-10">
+        <div className="flex items-center justify-between mb-6">
+          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
+            <p className="text-sm font-medium text-muted-foreground tracking-wide mb-1">Good morning,</p>
+            <div className="flex items-center gap-3">
+              <h1 className="text-3xl font-bold tracking-tight text-foreground">{userData?.name || 'Worker'}</h1>
+              {userData?.cityTier && (
+                <span className="px-2.5 py-1 bg-primary/10 border border-primary/20 rounded-md text-[11px] font-bold tracking-wider uppercase text-primary">
+                  Tier {userData.cityTier}
+                </span>
+              )}
+            </div>
+          </motion.div>
+          <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="flex items-center gap-2">
+             <Button
+               variant="ghost"
+               size="icon"
+               onClick={() => navigate('/notifications')}
+               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0"
+             >
+               <Bell className="w-5 h-5" />
+               <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-destructive rounded-full border border-card" />
+             </Button>
+             <Button
+               variant="ghost"
+               size="icon"
+               onClick={() => setShowLogoutModal(true)}
+               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-destructive/20 text-foreground hover:text-destructive hover:scale-105 transition-all w-11 h-11 shrink-0"
+             >
+               <LogOut className="w-5 h-5 transition-colors" />
+             </Button>
+          </motion.div>
         </div>
 
-        {/* Policy Card */}
-        <Card className="bg-white/10 backdrop-blur-sm border-white/20 p-5">
-          <div className="flex items-start justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-sm opacity-90">Current Plan</p>
-                <p className="font-semibold text-lg">{selectedPlan?.name}</p>
-              </div>
-            </div>
-            <div className="px-3 py-1 bg-accent rounded-full text-xs font-semibold">
-              Active
-            </div>
-          </div>
+        {/* Top Plan Banner */}
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="relative z-10">
+          <div className="relative group perspective-1000">
+             <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-accent rounded-3xl blur opacity-20 group-hover:opacity-40 transition duration-500" />
+             <div className="relative bg-card rounded-[1.5rem] p-6 border border-border shadow-xl overflow-hidden">
+                <div className="absolute top-0 right-0 w-64 h-64 bg-primary/10 rounded-full blur-[80px] -translate-y-1/2 translate-x-1/3 pointer-events-none" />
+                
+                <div className="flex items-start justify-between relative z-10 mb-6">
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 bg-primary/10 rounded-[14px] flex items-center justify-center border border-primary/20 backdrop-blur-md shadow-inner">
+                      <Shield className="w-6 h-6 text-primary" />
+                    </div>
+                    <div>
+                      <p className="text-[13px] font-semibold text-muted-foreground tracking-wider uppercase mb-0.5">Active Shield</p>
+                      <p className="font-bold text-xl text-foreground tracking-tight">{selectedPlan?.name}</p>
+                    </div>
+                  </div>
+                  <div className="px-3 py-1 bg-accent/10 border border-accent/20 rounded-full text-xs font-bold text-accent tracking-wide shadow-sm shadow-accent/10">
+                    {activePolicy?.status === 'active' ? 'ACTIVE' : activePolicy?.status === 'paused' ? 'PAUSED' : 'PENDING'}
+                  </div>
+                </div>
 
-          <div className="grid grid-cols-2 gap-4 pt-2">
-            <div>
-              <p className="text-sm opacity-90">Coverage</p>
-              <p className="font-semibold">₹{selectedPlan?.coverage.toLocaleString('en-IN')}</p>
-            </div>
-            <div>
-              <p className="text-sm opacity-90">Renewal</p>
-              <p className="font-semibold">Mar 25, 2026</p>
-            </div>
+                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border relative z-10">
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground tracking-wider uppercase mb-1">Max Payout</p>
+                    <p className="font-mono text-2xl font-bold text-foreground tracking-tight">₹{(activePolicy?.coverage || selectedPlan?.coverage || 0).toLocaleString('en-IN')}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground tracking-wider uppercase mb-1">Auto-Renews</p>
+                    <p className="font-mono text-xl font-semibold text-foreground/90 tracking-tight mt-1">{daysToRenewal} Days</p>
+                  </div>
+                </div>
+             </div>
           </div>
-        </Card>
+        </motion.div>
       </div>
 
-      {/* Main Content */}
-      <div className="p-6 space-y-6 -mt-4">
+      <motion.div 
+        variants={containerVariants}
+        initial="hidden"
+        animate="show"
+        className="px-6 space-y-6 relative z-10"
+      >
+        {/* Horizontal Metrics Strip */}
+        <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4">
+          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
+             <div className="flex items-center gap-3 mb-2">
+                <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center">
+                   <TrendingUp className="w-4 h-4 text-accent" />
+                </div>
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Earnings Protected</span>
+             </div>
+             <div className="text-2xl font-bold font-mono tracking-tight text-foreground flex items-baseline">
+                <span className="text-lg mr-1 text-muted-foreground">₹</span>
+                <CountUp to={totalPayouts} />
+             </div>
+          </Card>
+          <Card className="bg-card/60 backdrop-blur-xl border-white/5 p-4 rounded-[1.25rem] hover:bg-card/80 transition-colors shadow-sm">
+             <div className="flex items-center gap-3 mb-2">
+                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                   <Shield className="w-4 h-4 text-primary" />
+                </div>
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Claims Settled</span>
+             </div>
+             <div className="text-2xl font-bold font-mono tracking-tight text-foreground">
+                <CountUp to={MOCK_CLAIMS.length} />
+             </div>
+          </Card>
+        </motion.div>
+
         {/* Live Zone Status */}
-        <Card className="p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-lg">Live Zone Status</h3>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate('/disruption-live')}
-              className="text-primary"
-            >
-              <Eye className="w-4 h-4 mr-1" />
-              View Live
-            </Button>
-          </div>
-
-          <div className="space-y-4">
-            {/* DCS Score */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm text-muted-foreground">Disruption Score (DCS)</span>
-                <span className={cn('font-semibold', getStatusColor())}>
-                  {disruptionState.dcs}/100
-                </span>
-              </div>
-              <div className="h-3 bg-muted rounded-full overflow-hidden">
-                <motion.div
-                  className={cn(
-                    'h-full transition-colors',
-                    disruptionState.status === 'safe' && 'bg-accent',
-                    disruptionState.status === 'risk' && 'bg-warning',
-                    disruptionState.status === 'triggered' && 'bg-destructive'
-                  )}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${disruptionState.dcs}%` }}
-                  transition={{ duration: 0.8 }}
-                />
-              </div>
-            </div>
-
-            {/* Status Badge */}
-            <div className="flex items-center justify-between p-4 bg-muted/50 rounded-xl">
-              <div className="flex items-center gap-3">
-                <Activity className={cn('w-5 h-5', getStatusColor())} />
-                <span className="font-semibold">{getStatusLabel()}</span>
-              </div>
+        <motion.div variants={itemVariants}>
+          <Card className="p-6 bg-card/80 backdrop-blur-xl border-border rounded-[1.5rem] relative overflow-hidden shadow-sm hover:shadow-lg transition-all">
+            {disruptionState.dcs > 50 && (
+               <div className={cn("absolute top-0 right-0 w-48 h-48 rounded-full blur-[80px] -translate-y-1/2 translate-x-1/2 pointer-events-none opacity-20", getStatusBgColor())} />
+            )}
+            <div className="flex items-center justify-between mb-8 relative z-10">
+              <h3 className="text-lg font-bold tracking-tight text-foreground">Live Zone Monitor</h3>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={toggleDisruptionDemo}
+                onClick={() => navigate('/disruption-live')}
+                className="rounded-full bg-muted/50 backdrop-blur border-border hover:bg-muted shadow-sm text-xs font-bold text-foreground"
               >
-                Toggle Demo
+                <Eye className="w-3.5 h-3.5 mr-1.5" />
+                View Radar
               </Button>
             </div>
-          </div>
-        </Card>
 
-        {/* Earnings Protection */}
-        <Card className="p-6 bg-accent/5 border-accent/20">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-accent/10 rounded-xl flex items-center justify-center flex-shrink-0">
-              <TrendingUp className="w-6 h-6 text-accent" />
-            </div>
-            <div className="flex-1">
-              <h3 className="font-semibold mb-1">Total Payouts Received</h3>
-              <p className="text-sm text-muted-foreground mb-3">
-                This month
-              </p>
-              <div className="text-3xl font-bold text-accent">
-                ₹{totalPayouts.toLocaleString('en-IN')}
+            <div className="flex flex-col md:flex-row items-center gap-8 relative z-10">
+              {/* Circular DCS Score (Gradient Ring) */}
+              <div className="relative w-40 h-40 shrink-0">
+                <svg className="w-full h-full transform -rotate-90 drop-shadow-lg">
+                  <defs>
+                    <linearGradient id="dcsGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor={
+                        disruptionState.status === 'safe' ? 'hsl(var(--accent))' :
+                        disruptionState.status === 'risk' ? 'hsl(var(--warning))' : 'hsl(var(--destructive))'
+                      } />
+                      <stop offset="100%" stopColor={
+                        disruptionState.status === 'safe' ? '#4ADE80' :
+                        disruptionState.status === 'risk' ? '#FDE047' : '#FCA5A5'
+                      } />
+                    </linearGradient>
+                    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                       <feGaussianBlur stdDeviation="4" result="blur" />
+                       <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                    </filter>
+                  </defs>
+                  <circle
+                    cx="80"
+                    cy="80"
+                    r="72"
+                    stroke="rgba(128,128,128,0.15)"
+                    strokeWidth="14"
+                    fill="transparent"
+                  />
+                  <motion.circle
+                    cx="80"
+                    cy="80"
+                    r="72"
+                    stroke="url(#dcsGradient)"
+                    strokeWidth="14"
+                    fill="transparent"
+                    strokeLinecap="round"
+                    filter="url(#glow)"
+                    strokeDasharray={452.39} /* 2 * PI * 72 */
+                    initial={{ strokeDashoffset: 452.39 }}
+                    animate={{ strokeDashoffset: 452.39 - (disruptionState.dcs / 100) * 452.39 }}
+                    transition={{ duration: 1.5, ease: 'backOut' }}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className={cn('text-5xl font-extrabold tracking-tighter drop-shadow-sm', getStatusColor())}>
+                    <CountUp to={disruptionState.dcs} duration={1.5} />
+                  </span>
+                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mt-1">DCS Index</span>
+                </div>
+              </div>
+
+              {/* Status Indicator & AI Insight inside Card */}
+              <div className="flex-1 space-y-4 w-full">
+                <div className="flex items-center justify-between p-4 bg-muted/40 rounded-2xl border border-border backdrop-blur-sm">
+                  <div className="flex items-center gap-3 flex-1">
+                    <div className={cn("w-2.5 h-2.5 rounded-full animate-pulse shadow-[0_0_10px_currentColor]", getStatusBgColor())} />
+                    <span className="font-bold tracking-wide text-foreground">{getStatusLabel()}</span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={toggleDisruptionDemo}
+                    className="text-xs h-8 bg-background/50 hover:bg-background border border-border text-muted-foreground hover:text-foreground rounded-full px-4"
+                  >
+                    Simulate
+                  </Button>
+                </div>
+
+                <div className="p-4 bg-primary/5 rounded-2xl border border-primary/20 shadow-inner flex items-start gap-4">
+                   <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-0.5 border border-primary/20">
+                     <Sparkles className="w-4 h-4 text-primary" />
+                   </div>
+                   <p className="text-[13px] leading-relaxed text-muted-foreground tracking-wide font-medium">
+                     <span className="text-primary block font-semibold mb-1">Kavach-AI Insight</span>
+                     {disruptionState.insight || "Retrieving local zone telemetry predictions..."}
+                   </p>
+                </div>
               </div>
             </div>
-          </div>
-        </Card>
+          </Card>
+        </motion.div>
 
         {/* Quick Actions */}
-        <div className="grid grid-cols-2 gap-3">
+        <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4 pb-4">
           <ActionCard
-            icon={<FileText className="w-5 h-5" />}
-            label="View Policy"
+            icon={<Settings className="w-5 h-5" />}
+            label="Policy Control"
             onClick={() => navigate('/policy-management')}
           />
           <ActionCard
-            icon={<Activity className="w-5 h-5" />}
-            label="Claim History"
+            icon={<FileText className="w-5 h-5" />}
+            label="History"
             onClick={() => navigate('/claims-history')}
           />
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
 
       {/* Bottom Navigation */}
       <BottomNav />
+
+      {/* Logout Modal */}
+      <AnimatePresence>
+        {showLogoutModal && (
+          <>
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100]"
+              onClick={() => setShowLogoutModal(false)}
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }} 
+              animate={{ opacity: 1, scale: 1, y: 0 }} 
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm bg-card border border-border shadow-2xl rounded-[2rem] p-6 z-[100] flex flex-col"
+            >
+              <div className="flex items-start justify-between mb-4">
+                <div className="w-12 h-12 bg-destructive/10 rounded-full flex items-center justify-center border border-destructive/20">
+                  <LogOut className="w-6 h-6 text-destructive" />
+                </div>
+                <button 
+                  onClick={() => setShowLogoutModal(false)} 
+                  className="w-8 h-8 rounded-full bg-muted hover:bg-muted/80 flex items-center justify-center transition-colors border border-border"
+                >
+                  <X className="w-4 h-4 text-muted-foreground" />
+                </button>
+              </div>
+              <h3 className="text-xl font-bold mb-2 text-foreground">Secure Logout</h3>
+              <p className="text-sm text-muted-foreground mb-6">Are you sure you want to log out of your session? You will be redirected to the landing page.</p>
+
+              <div className="flex gap-3">
+                <Button 
+                  variant="outline" 
+                  className="flex-1 rounded-xl h-12 border-border" 
+                  onClick={() => setShowLogoutModal(false)}
+                >
+                  Cancel
+                </Button>
+                <Button 
+                  className="flex-1 rounded-xl h-12 bg-destructive hover:bg-destructive/90 text-white font-bold tracking-wide border-none" 
+                  onClick={() => {
+                    setUserData(null);
+                    navigate('/');
+                  }}
+                >
+                  Logout
+                </Button>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
+}
+
+function CountUp({ to, duration = 1.5 }: { to: number; duration?: number }) {
+  const [value, setValue] = useState(0);
+
+  useEffect(() => {
+    const controls = animate(0, to, {
+      duration: duration,
+      onUpdate(value) {
+        setValue(Math.floor(value));
+      }
+    });
+    return () => controls.stop();
+  }, [to, duration]);
+
+  return <>{value.toLocaleString('en-IN')}</>;
 }
 
 function ActionCard({
@@ -194,13 +378,13 @@ function ActionCard({
   return (
     <Card
       onClick={onClick}
-      className="p-4 cursor-pointer hover:border-primary/50 transition-colors"
+      className="p-4 group cursor-pointer bg-card hover:bg-card/80 border-border hover:border-primary/50 shadow-sm hover:shadow-md rounded-[1.25rem] transition-all duration-300 active:scale-[0.98]"
     >
-      <div className="flex flex-col items-center text-center gap-2">
-        <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center text-primary">
+      <div className="flex flex-col justify-center gap-3">
+        <div className="w-10 h-10 bg-muted rounded-[10px] flex items-center justify-center text-muted-foreground group-hover:text-primary group-hover:bg-primary/10 transition-colors border border-border">
           {icon}
         </div>
-        <span className="text-sm font-medium">{label}</span>
+        <span className="text-[13px] font-bold tracking-tight text-foreground/80 group-hover:text-foreground transition-colors">{label}</span>
       </div>
     </Card>
   );
@@ -210,8 +394,8 @@ function BottomNav() {
   const navigate = useNavigate();
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 bg-card border-t border-border p-4">
-      <div className="max-w-md mx-auto grid grid-cols-4 gap-2">
+    <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-xl border-t border-border shadow-[0_-4px_24px_rgba(0,0,0,0.02)] pb-safe z-50">
+      <div className="max-w-md mx-auto grid grid-cols-4 px-2 py-2">
         <NavItem
           icon={<Shield className="w-5 h-5" />}
           label="Home"
@@ -252,13 +436,23 @@ function NavItem({
   return (
     <button
       onClick={onClick}
-      className={cn(
-        'flex flex-col items-center gap-1 py-2 transition-colors',
-        active ? 'text-primary' : 'text-muted-foreground'
-      )}
+      className="relative flex flex-col items-center justify-center gap-1.5 py-3 transition-colors rounded-xl hover:bg-white/5"
     >
-      {icon}
-      <span className="text-xs">{label}</span>
+      {active && (
+         <motion.div 
+           layoutId="bottomNavIndicator"
+           className="absolute inset-0 bg-primary/10 rounded-xl"
+           initial={false}
+           transition={{ type: "spring", stiffness: 300, damping: 30 }}
+         />
+      )}
+      <div className={cn("relative z-10 transition-colors", active ? 'text-primary' : 'text-muted-foreground')}>
+        {icon}
+      </div>
+      <span className={cn("text-[10px] font-bold tracking-widest uppercase relative z-10 transition-colors", active ? 'text-primary' : 'text-muted-foreground')}>
+         {label}
+      </span>
     </button>
   );
 }
+

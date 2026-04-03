@@ -1,23 +1,43 @@
 import { createBrowserRouter } from 'react-router';
+import React, { Suspense } from 'react';
 import Root from './pages/Root';
 import Welcome from './pages/onboarding/Welcome';
+// Keep critical flow standard, split everything else
 import PhoneInput from './pages/onboarding/PhoneInput';
 import BasicDetails from './pages/onboarding/BasicDetails';
 import IncomeSandbox from './pages/onboarding/IncomeSandbox';
 import PlanSelection from './pages/onboarding/PlanSelection';
 import Payment from './pages/onboarding/Payment';
 import Success from './pages/onboarding/Success';
-import Dashboard from './pages/worker/Dashboard';
-import DisruptionLive from './pages/worker/DisruptionLive';
-import ClaimsHistory from './pages/worker/ClaimsHistory';
-import PolicyManagement from './pages/worker/PolicyManagement';
-import Notifications from './pages/worker/Notifications';
-import AdminOverview from './pages/admin/Overview';
-import AdminHeatMap from './pages/admin/HeatMap';
-import AdminClaimsPipeline from './pages/admin/ClaimsPipeline';
-import AdminFraudReview from './pages/admin/FraudReview';
-import AdminAnalytics from './pages/admin/Analytics';
-import NotFound from './pages/NotFound';
+
+const Dashboard = React.lazy(() => import('./pages/worker/Dashboard'));
+const DisruptionLive = React.lazy(() => import('./pages/worker/DisruptionLive'));
+const ClaimsHistory = React.lazy(() => import('./pages/worker/ClaimsHistory'));
+const PolicyManagement = React.lazy(() => import('./pages/worker/PolicyManagement'));
+const PolicyDocument = React.lazy(() => import('./pages/worker/PolicyDocument'));
+const Notifications = React.lazy(() => import('./pages/worker/Notifications'));
+
+const AdminOverview = React.lazy(() => import('./pages/admin/Overview'));
+const AdminHeatMap = React.lazy(() => import('./pages/admin/HeatMap'));
+const AdminClaimsPipeline = React.lazy(() => import('./pages/admin/ClaimsPipeline'));
+const AdminFraudReview = React.lazy(() => import('./pages/admin/FraudReview'));
+const AdminAnalytics = React.lazy(() => import('./pages/admin/Analytics'));
+
+const NotFound = React.lazy(() => import('./pages/NotFound'));
+
+// A sleek fallback for Suspense matching the dark fintech theme
+const SuspenseFallback = () => (
+   <div className="w-full h-full min-h-screen flex items-center justify-center bg-background pointer-events-none">
+     <div className="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+   </div>
+);
+
+// Wrapper
+const Loadable = (Component: any) => (props: any) => (
+  <Suspense fallback={<SuspenseFallback />}>
+    <Component {...props} />
+  </Suspense>
+);
 
 export const router = createBrowserRouter([
   {
@@ -36,20 +56,21 @@ export const router = createBrowserRouter([
       { path: 'onboarding/success', Component: Success },
       
       // Worker App
-      { path: 'dashboard', Component: Dashboard },
-      { path: 'disruption-live', Component: DisruptionLive },
-      { path: 'claims-history', Component: ClaimsHistory },
-      { path: 'policy-management', Component: PolicyManagement },
-      { path: 'notifications', Component: Notifications },
+      { path: 'dashboard', Component: Loadable(Dashboard) },
+      { path: 'disruption-live', Component: Loadable(DisruptionLive) },
+      { path: 'claims-history', Component: Loadable(ClaimsHistory) },
+      { path: 'policy-management', Component: Loadable(PolicyManagement) },
+      { path: 'policy-document', Component: Loadable(PolicyDocument) },
+      { path: 'notifications', Component: Loadable(Notifications) },
       
       // Admin Dashboard
-      { path: 'admin/overview', Component: AdminOverview },
-      { path: 'admin/heat-map', Component: AdminHeatMap },
-      { path: 'admin/claims-pipeline', Component: AdminClaimsPipeline },
-      { path: 'admin/fraud-review', Component: AdminFraudReview },
-      { path: 'admin/analytics', Component: AdminAnalytics },
+      { path: 'admin/overview', Component: Loadable(AdminOverview) },
+      { path: 'admin/heat-map', Component: Loadable(AdminHeatMap) },
+      { path: 'admin/claims-pipeline', Component: Loadable(AdminClaimsPipeline) },
+      { path: 'admin/fraud-review', Component: Loadable(AdminFraudReview) },
+      { path: 'admin/analytics', Component: Loadable(AdminAnalytics) },
       
-      { path: '*', Component: NotFound },
+      { path: '*', Component: Loadable(NotFound) },
     ],
   },
 ]);

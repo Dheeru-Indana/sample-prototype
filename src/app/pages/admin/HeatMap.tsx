@@ -25,7 +25,7 @@ export default function AdminHeatMap() {
           {/* Map Area */}
           <div className="lg:col-span-2">
             <Card className="p-6 h-[600px]">
-              <div className="relative w-full h-full bg-muted/30 rounded-xl overflow-hidden">
+              <div className="relative w-full h-full bg-muted/30 rounded-xl overflow-hidden pattern-dots pattern-primary/10 pattern-size-4">
                 {/* Mock Map */}
                 <div className="absolute inset-0 flex items-center justify-center">
                   <div className="text-center space-y-4">
@@ -222,3 +222,4 @@ function ZoneListItem({
     </button>
   );
 }
+
