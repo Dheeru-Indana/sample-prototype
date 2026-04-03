@@ -10,10 +10,10 @@ export interface PricingOutput {
   premium: number;
   breakdown: {
     basePrice: number;
-    riskAdjustment: number;
-    discounts: {
+    factors: {
       rule: string;
       amount: number;
+      type: 'increase' | 'discount';
     }[];
   };
   explanation: string;
@@ -28,22 +28,32 @@ export function calculatePremium(input: PricingInput): PricingOutput {
   
   let intermediatePremium = input.basePrice + riskAdjustmentValue;
 
-  const discounts = [];
+  const factors: { rule: string; amount: number; type: 'increase' | 'discount' }[] = [];
   let totalDiscounts = 0;
+
+  // Add precise positive triggers (increase)
+  if (riskAdjustmentValue > 0) {
+    // If rainfall > 20, blame rain risk, else traffic
+    if (input.riskScore > 0.6) {
+      factors.push({ rule: 'Rain risk', amount: Math.round(riskAdjustmentValue), type: 'increase' });
+    } else {
+      factors.push({ rule: 'High traffic density', amount: Math.round(riskAdjustmentValue), type: 'increase' });
+    }
+  }
 
   // HYPER-LOCAL DISCOUNTS
   if (input.floodRiskScore < 0.2) {
-    discounts.push({ rule: 'Low Flood Risk', amount: 2 });
+    factors.push({ rule: 'Safe operating zone', amount: 2, type: 'discount' });
     totalDiscounts += 2;
   }
 
   if (input.aqiAvg < 100) {
-    discounts.push({ rule: 'Clean Air Index', amount: 1 });
+    factors.push({ rule: 'Clean Air Index', amount: 1, type: 'discount' });
     totalDiscounts += 1;
   }
 
   if (input.disruptionHistory === 'LOW') {
-    discounts.push({ rule: 'Clean Delivery History', amount: 2 });
+    factors.push({ rule: 'Good delivery history', amount: 2, type: 'discount' });
     totalDiscounts += 2;
   }
 
@@ -54,7 +64,7 @@ export function calculatePremium(input: PricingInput): PricingOutput {
   }
 
   // Generate an explanation string
-  const activeDiscounts = discounts.map(d => d.rule.toLowerCase());
+  const activeDiscounts = factors.filter(f => f.type === 'discount').map(d => d.rule.toLowerCase());
   let explanation = '';
   
   if (activeDiscounts.length > 0) {
@@ -72,8 +82,7 @@ export function calculatePremium(input: PricingInput): PricingOutput {
     premium: Math.round(finalPremium),
     breakdown: {
       basePrice: input.basePrice,
-      riskAdjustment: Math.round(riskAdjustmentValue),
-      discounts,
+      factors,
     },
     explanation,
   };

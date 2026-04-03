@@ -45,17 +45,17 @@
 
 .dark {
   --background: #03030A;       /* Ultra dark background */
-  --foreground: #F8FAFC;
+  --foreground: #ffffff;
   --card: #0A0A16;             /* slightly elevated from background */
-  --card-foreground: #F8FAFC;
+  --card-foreground: #ffffff;
   --popover: #0A0A16;
-  --popover-foreground: #F8FAFC;
+  --popover-foreground: #ffffff;
   --primary: #4F46E5;          /* Fintech Indigo */
   --primary-foreground: #ffffff;
   --secondary: #1E1E2E;
-  --secondary-foreground: #F8FAFC;
+  --secondary-foreground: #ffffff;
   --muted: #1E1E2E;
-  --muted-foreground: #94A3B8;
+  --muted-foreground: #CBD5E1; /* Significantly elevated slate-300 contrast */
   --accent: #4F46E5;
   --accent-foreground: #ffffff;
   --destructive: #EF4444;

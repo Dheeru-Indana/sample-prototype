@@ -121,7 +121,7 @@ export const MOCK_CLAIMS = [
   {
     id: 'CLM-33984X',
     date: '2025-08-05',
-    type: 'Rain',
+    type: 'Traffic',
     amount: 1200,
     status: 'Credited',
     zone: 'HSR Layout, Bengaluru',

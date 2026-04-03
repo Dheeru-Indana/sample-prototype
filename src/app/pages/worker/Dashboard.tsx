@@ -7,6 +7,7 @@ import { motion, animate, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { PLANS, MOCK_CLAIMS } from '../../lib/mock-data';
 import { cn } from '../../components/ui/utils';
+import { supabase } from '../../lib/supabaseClient';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -233,12 +234,12 @@ export default function Dashboard() {
                     strokeDasharray={452.39} /* 2 * PI * 72 */
                     initial={{ strokeDashoffset: 452.39 }}
                     animate={{ strokeDashoffset: 452.39 - (disruptionState.dcs / 100) * 452.39 }}
-                    transition={{ duration: 1.5, ease: 'backOut' }}
+                    transition={{ duration: 0.5, ease: 'backOut' }}
                   />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className={cn('text-5xl font-extrabold tracking-tighter drop-shadow-sm', getStatusColor())}>
-                    <CountUp to={disruptionState.dcs} duration={1.5} />
+                    <CountUp to={disruptionState.dcs} duration={0.5} />
                   </span>
                   <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mt-1">DCS Index</span>
                 </div>
@@ -275,19 +276,7 @@ export default function Dashboard() {
           </Card>
         </motion.div>
 
-        {/* Quick Actions */}
-        <motion.div variants={itemVariants} className="grid grid-cols-2 gap-4 pb-4">
-          <ActionCard
-            icon={<Settings className="w-5 h-5" />}
-            label="Policy Control"
-            onClick={() => navigate('/policy-management')}
-          />
-          <ActionCard
-            icon={<FileText className="w-5 h-5" />}
-            label="History"
-            onClick={() => navigate('/claims-history')}
-          />
-        </motion.div>
+
       </motion.div>
 
       {/* Bottom Navigation */}
@@ -334,7 +323,8 @@ export default function Dashboard() {
                 </Button>
                 <Button 
                   className="flex-1 rounded-xl h-12 bg-destructive hover:bg-destructive/90 text-white font-bold tracking-wide border-none" 
-                  onClick={() => {
+                  onClick={async () => {
+                    await supabase.auth.signOut();
                     setUserData(null);
                     navigate('/');
                   }}
@@ -350,7 +340,7 @@ export default function Dashboard() {
   );
 }
 
-function CountUp({ to, duration = 1.5 }: { to: number; duration?: number }) {
+function CountUp({ to, duration = 0.5 }: { to: number; duration?: number }) {
   const [value, setValue] = useState(0);
 
   useEffect(() => {

@@ -2,24 +2,31 @@ import { useState, useRef, useEffect } from 'react';
 import { X, Send, Sparkles, Bot, Loader2 } from 'lucide-react';
 import { cn } from './ui/utils';
 import { motion, AnimatePresence } from 'motion/react';
-
-const QA = [
-  { category: "policy", keywords: ['cancel', 'modify', 'policy', 'term', 'renewal', 'coverage'], a: "Your GigKavacham policy provides deterministic coverage based on smart contracts. You can modify basic details or cancel from the 'Policy Details' page. Cancellations take effect at the end of the current billing cycle." },
-  { category: "claims", keywords: ['payout', 'claim', 'settlement', 'money', 'receive', 'trigger'], a: "Payouts happen exactly when oracle weather APIs report extreme conditions matching your policy. There are zero manual human approvals. If the system detects a severe disruption in your active zone, the blockchain releases funds instantly." },
-  { category: "pricing", keywords: ['premium', 'price', 'cost', 'pay', 'monthly', 'fee'], a: "Your premium is priced dynamically using your City Tier, Zone risk profile (historical weather/AQI), and your personal Safety Score. It updates continuously and reflects real-time risks." },
-  { category: "risk", keywords: ['dcs', 'risk', 'disruption', 'score', 'condition', 'aqi', 'rainfall'], a: "DCS stands for Disruption Condition Score. It's a real-time index (0-100) calculated by our AI using rainfall, AQI, and external data. When DCS crosses your policy threshold (e.g., 70), payouts trigger instantly." },
-  { category: "platform", keywords: ['legit', 'real', 'scam', 'company', 'gigkavacham', 'support', 'help', 'app'], a: "GigKavacham is a fully decentralized, real-time parametric insurance platform that uses Oracle API data and zero-touch claim processing to ensure instant, undeniable payouts directly to your UPI ID." }
-];
+import { useApp } from '../context/AppContext';
 
 export function AIAssistant() {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<{role: 'user' | 'assistant', text: string}[]>([
-    { role: 'assistant', text: "Hello! I am the GigKavacham AI Assistant. Ask me anything about your Policy, Claims, Pricing, Risk Engines, or our Platform." }
+    { role: 'assistant', text: "Hello! I am the Kavach-AI Oracle Assistant. Ask me anything about your Policy, Claims, Pricing, Risk Engines, or our Platform." }
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const { userData, disruptionState, policies } = useApp();
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const getDynamicQA = () => {
+    const cityName = userData?.city ? userData.city.charAt(0).toUpperCase() + userData.city.slice(1) : 'your current location';
+    const activePolicy = policies[policies.length - 1];
+    
+    return [
+      { category: "policy", keywords: ['cancel', 'modify', 'policy', 'term', 'renewal', 'coverage'], a: `Your GigKavacham policy provides deterministic coverage. Currently, you are protected under the ${userData?.selectedPlan?.toUpperCase() || 'STANDARD'} plan. You can modify basic details or cancel from the 'Policy Control' command center.` },
+      { category: "claims", keywords: ['payout', 'claim', 'settlement', 'money', 'receive', 'trigger'], a: `Payouts trigger when weather APIs report extreme conditions matching policy thresholds. There are zero manual human approvals. In ${cityName}, your active policy max payout is ₹${activePolicy?.coverage || 5000}. If DCS reaches 80, the blockchain releases funds instantly.` },
+      { category: "pricing", keywords: ['premium', 'price', 'cost', 'pay', 'monthly', 'fee'], a: `Your premium is priced dynamically using your City Tier (${userData?.cityTier || 3}), Zone risk profile, and Safety Score. Because you operate in ${userData?.district || 'a high-demand zone'}, we apply specific $+/- factors. You can view the exact breakdown of your premium on the Plan Selection page.` },
+      { category: "risk", keywords: ['dcs', 'risk', 'disruption', 'score', 'condition', 'aqi', 'rainfall'], a: `DCS stands for Disruption Condition Score. It's a real-time index (0-100). Right now, your local telemetry (${cityName}) indicates a DCS of ${disruptionState.dcs}/100. We are currently tracking ${disruptionState.rainfall}mm/h of rainfall and an AQI index of ${disruptionState.aqi}. Your current status is evaluated as: ${disruptionState.status.toUpperCase()}.` },
+      { category: "platform", keywords: ['legit', 'real', 'scam', 'company', 'gigkavacham', 'support', 'help', 'app'], a: "GigKavacham is a fully decentralized, real-time parametric insurance platform that uses Oracle API data and zero-touch claim processing to ensure instant, undeniable payouts directly to your UPI ID." }
+    ];
+  };
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -40,11 +47,11 @@ export function AIAssistant() {
       const lower = text.toLowerCase();
       let response = "I primarily answer questions across 5 core categories: Policy, Claims, Pricing, Risk, and Platform Operations. Could you rephrase your question?";
       
-      let matched = false;
-      for (const item of QA) {
+      const dynamicQA = getDynamicQA();
+
+      for (const item of dynamicQA) {
         if (item.keywords.some(kw => lower.includes(kw))) {
           response = item.a;
-          matched = true;
           break;
         }
       }
@@ -144,7 +151,7 @@ export function AIAssistant() {
 
             {/* Suggested Prompts (Scrollable horizontal) */}
             <div className="px-4 py-3 flex gap-2 overflow-x-auto no-scrollbar border-t border-border shrink-0 bg-background/50">
-              {QA.map((q, i) => (
+              {getDynamicQA().map((q, i) => (
                 <button 
                   key={i} 
                   onClick={() => handleSend("Tell me about " + q.category)}

@@ -1,9 +1,11 @@
-import React, { createContext, useContext, useState, ReactNode, Dispatch, SetStateAction } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, Dispatch, SetStateAction } from 'react';
 import { PLANS } from '../lib/mock-data';
 import { PipelineStatus } from '../lib/pipeline';
 import { calculateRisk } from '../services/riskEngine';
 import { generateForecast } from '../services/forecastEngine';
 import { evaluateTriggers } from '../services/triggerEngine';
+import { supabase } from '../lib/supabaseClient';
+import { useNavigate, useLocation } from 'react-router';
 
 interface UserData {
   name: string;
@@ -45,6 +47,8 @@ interface DisruptionState {
 }
 
 interface AppContextType {
+  user: any | null;
+  isAuthLoading: boolean;
   userData: UserData | null;
   setUserData: Dispatch<SetStateAction<UserData | null>>;
   policies: Policy[];
@@ -62,7 +66,12 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [userData, setUserData] = useState<UserData | null>({
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [user, setUser] = useState<any | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+
+  const defaultUserData: UserData = {
     name: 'Ravi Kumar',
     phone: '+91 98765 43210',
     platform: 'swiggy',
@@ -77,7 +86,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cityTier: 1,
     shieldScore: 85,
     consent: true,
-  });
+  };
+
+  const [userData, setUserData] = useState<UserData | null>(defaultUserData);
+
+  // Profile-lock cache map blocking redundant database reads upon token refreshes.
+  const profileFetchLock = useRef<Record<string, UserData>>({});
+
+  const fetchAndSyncProfile = async (sessionUser: any) => {
+    if (!sessionUser) {
+      setUserData(defaultUserData);
+      return;
+    }
+    
+    if (profileFetchLock.current[sessionUser.id]) {
+      setUserData(profileFetchLock.current[sessionUser.id]);
+      return;
+    }
+
+    try {
+      const { data: existingProfile, error: fetchErr } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', sessionUser.id)
+        .single();
+
+      if (!existingProfile || fetchErr) {
+        // Retro-insert missing profile 
+        const newProfile = {
+          id: sessionUser.id,
+          email: sessionUser.email,
+          name: sessionUser.user_metadata?.full_name || 'Gig Worker'
+        };
+        console.log('Attempting retro-insert to Profiles table for missing row:', newProfile);
+        const { error: retroError } = await supabase.from('profiles').insert([newProfile]);
+        
+        if (retroError) {
+          console.error("Retro Profile Insert failed (RLS violation?):", retroError);
+        } else {
+          console.log("Successfully retro-inserted missing Profile record");
+        }
+        setUserData({ ...defaultUserData, ...newProfile } as unknown as UserData);
+      } else {
+        // Map database back into userData keeping defaults for mock safety
+        setUserData({ ...defaultUserData, ...existingProfile } as unknown as UserData);
+      }
+    } catch (e) {
+      console.error('Failed to sync profile:', e);
+    }
+  };
 
   const [isOnboarded, setIsOnboarded] = useState(true);
 
@@ -179,9 +236,90 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  // Supabase Auth Integration
+  useEffect(() => {
+    let mounted = true;
+
+    const fallbackTimer = setTimeout(() => {
+      if (mounted && isAuthLoading) {
+         console.warn("Auth resolution timeout reached. Forcing unlock.");
+         setIsAuthLoading(false);
+      }
+    }, 2500);
+
+    const initAuth = async () => {
+      try {
+        const { data: { user }, error } = await supabase.auth.getUser();
+        if (error) console.error("Auth getUser error:", error);
+        
+        if (mounted) {
+           setUser(user);
+           if (user) await fetchAndSyncProfile(user);
+        }
+      } catch (err) {
+        console.error("Auth Initialization Exception:", err);
+      } finally {
+        if (mounted) setIsAuthLoading(false);
+      }
+    };
+
+    initAuth();
+
+    const authListener = supabase.auth.onAuthStateChange(
+      async (_event: any, session: any) => {
+        if (!mounted) return;
+        const sessionUser = session?.user || null;
+        setUser(sessionUser);
+        if (sessionUser) await fetchAndSyncProfile(sessionUser);
+        setIsAuthLoading(false);
+      }
+    );
+
+    return () => {
+      mounted = false;
+      clearTimeout(fallbackTimer);
+      if (authListener?.data?.subscription) {
+        authListener.data.subscription.unsubscribe();
+      }
+    };
+  }, []);
+
+  // Route Protection
+  useEffect(() => {
+    if (isAuthLoading) return; // Wait until resolved
+
+    const isProtectedRoute = location.pathname.includes('/dashboard') || 
+                             location.pathname.includes('/admin') ||
+                             location.pathname.includes('/claims-history') ||
+                             location.pathname.includes('/policy-management') ||
+                             location.pathname.includes('/disruption-live');
+                             
+    if (user === null && isProtectedRoute) {
+      // Double-check real storage to prevent component race conditions immediately after successful login
+      supabase.auth.getSession().then(({ data: { session } }) => {
+         if (!session) {
+           navigate('/onboarding/phone', { replace: true });
+         } else {
+           setUser(session.user);
+         }
+      });
+    }
+  }, [user, location.pathname, navigate, isAuthLoading]);
+
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center space-y-4">
+        <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+        <p className="text-muted-foreground font-medium animate-pulse">Loading Secure Environment...</p>
+      </div>
+    );
+  }
+
   return (
     <AppContext.Provider
       value={{
+        user,
+        isAuthLoading,
         userData,
         setUserData,
         policies,

@@ -146,7 +146,7 @@ function PlanCard({
   calculatedPremium: number;
   adjustedCoverage: number;
   adjustedMaxPayout: number;
-  breakdown: { basePrice: number; riskAdjustment: number; discounts: { rule: string; amount: number }[] };
+  breakdown: { basePrice: number; factors: { rule: string; amount: number; type: 'increase' | 'discount' }[] };
   isSelected: boolean;
   onClick: () => void;
 }) {
@@ -199,14 +199,18 @@ function PlanCard({
 
         {/* Factors Breakdown (Visible when selected) */}
         {isSelected && (
-          <div className="bg-background rounded-lg p-3 text-xs space-y-1 mb-2 border border-border">
-            <p className="font-semibold text-muted-foreground mb-1">Premium Breakdown AI</p>
-            <div className="flex justify-between"><span>Base Coverage</span><span>₹{breakdown.basePrice}</span></div>
-            <div className="flex justify-between text-warning"><span>Zone Risk Adjustment</span><span>+₹{breakdown.riskAdjustment}</span></div>
-            {breakdown.discounts.map((discount, i) => (
-               <div key={i} className="flex justify-between text-accent"><span>{discount.rule}</span><span>-₹{discount.amount}</span></div>
+          <div className="bg-background rounded-lg p-3 text-xs space-y-1.5 mb-2 border border-border">
+            <p className="font-semibold text-muted-foreground mb-2 uppercase tracking-wide">Premium Transparency</p>
+            <div className="flex justify-between pb-1">
+              <span>Base Coverage</span><span>₹{breakdown.basePrice}</span>
+            </div>
+            {breakdown.factors.map((factor, i) => (
+               <div key={i} className={cn("flex justify-between font-medium", factor.type === 'increase' ? "text-destructive" : "text-accent")}>
+                 <span>due to {factor.rule.toLowerCase()}</span>
+                 <span>{factor.type === 'increase' ? '+' : '-'}₹{factor.amount}</span>
+               </div>
             ))}
-            <div className="flex justify-between border-t border-border mt-1 pt-1 font-semibold text-foreground">
+            <div className="flex justify-between border-t border-border mt-2 pt-2 font-bold text-foreground">
               <span>Final Weekly Premium</span><span>₹{calculatedPremium}</span>
             </div>
           </div>

@@ -110,6 +110,7 @@ function ClaimCard({ claim }: { claim: typeof MOCK_CLAIMS[0] }) {
     switch (claim.type) {
       case 'Rain': return <Cloud className="w-5 h-5" />;
       case 'AQI': return <Wind className="w-5 h-5" />;
+      case 'Traffic': return <AlertCircle className="w-5 h-5" />; // Congestion icon
       default: return <AlertCircle className="w-5 h-5" />;
     }
   };
@@ -118,6 +119,7 @@ function ClaimCard({ claim }: { claim: typeof MOCK_CLAIMS[0] }) {
     switch (claim.type) {
       case 'Rain': return 'bg-blue-500/10 text-blue-500 border border-blue-500/20';
       case 'AQI': return 'bg-orange-500/10 text-orange-500 border border-orange-500/20';
+      case 'Traffic': return 'bg-red-500/10 text-red-500 border border-red-500/20'; // Red for heavy traffic
       default: return 'bg-muted text-muted-foreground border border-border';
     }
   };
@@ -133,7 +135,7 @@ function ClaimCard({ claim }: { claim: typeof MOCK_CLAIMS[0] }) {
             <h4 className="font-bold tracking-tight text-[15px] mb-0.5">{claim.type} Disruption</h4>
             <p className="text-[13px] font-semibold text-muted-foreground flex items-center gap-1.5 uppercase tracking-wider">
                <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50" />
-               {claim.zone}
+               Auto-Triggered
             </p>
           </div>
         </div>
@@ -143,23 +145,40 @@ function ClaimCard({ claim }: { claim: typeof MOCK_CLAIMS[0] }) {
         </div>
       </div>
 
-      <div className="mb-5 bg-muted/40 rounded-xl border border-border overflow-hidden">
-        <AIPanel title="AI Oracle Decision" variant={claim.type === 'Rain' ? 'primary' : 'warning'}>
-          {claim.type === 'Rain' 
-            ? "Approved: 3 consecutive hours of heavy rainfall (>40mm) detected in active geo-fence. GPS telemetry match confirmed." 
-            : claim.type === 'AQI' 
-            ? "Approved: Average PM2.5 exceeded 300 for 4 hours. Health safety protocol activated."
-            : "Approved: Oracle verified disruption event against policy parameters."}
-        </AIPanel>
+      <div className="mb-5 bg-muted/30 rounded-2xl border border-border p-4">
+        <p className="text-[13px] font-medium text-foreground tracking-wide mb-4">
+          <span className="font-bold">Reason:</span> Claim auto-triggered due to {claim.type.toLowerCase()} disruption event verified by Kavach-AI Oracle telemetry.
+        </p>
+        
+        {/* Visual Timeline Pipeline */}
+        <div className="relative flex justify-between items-center px-2">
+          <div className="absolute left-6 right-6 top-1/2 -translate-y-1/2 h-0.5 bg-accent/20"></div>
+          
+          <div className="relative z-10 flex flex-col items-center gap-2">
+            <div className="w-6 h-6 rounded-full bg-accent text-accent-foreground flex items-center justify-center border-[3px] border-background">
+               <CheckCircle2 className="w-3.5 h-3.5" />
+            </div>
+            <span className="text-[10px] font-bold tracking-widest uppercase text-accent">Triggered</span>
+          </div>
+
+          <div className="relative z-10 flex flex-col items-center gap-2">
+            <div className="w-6 h-6 rounded-full bg-accent text-accent-foreground flex items-center justify-center border-[3px] border-background">
+               <CheckCircle2 className="w-3.5 h-3.5" />
+            </div>
+            <span className="text-[10px] font-bold tracking-widest uppercase text-accent">Verified</span>
+          </div>
+
+          <div className="relative z-10 flex flex-col items-center gap-2">
+            <div className="w-6 h-6 rounded-full bg-accent text-accent-foreground flex items-center justify-center border-[3px] border-background">
+               <CheckCircle2 className="w-3.5 h-3.5" />
+            </div>
+            <span className="text-[10px] font-bold tracking-widest uppercase text-accent">Paid</span>
+          </div>
+        </div>
       </div>
 
-      <div className="flex items-center justify-between pt-4 border-t border-border">
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-full bg-accent/20 flex items-center justify-center border border-accent/20">
-             <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
-          </div>
-          <span className="text-xs font-bold text-foreground/80 tracking-wide">{claim.status} via UPI</span>
-        </div>
+      <div className="flex items-center justify-between pt-1">
+        <span className="text-xs font-bold text-foreground/80 tracking-wide uppercase">Zone: {claim.zone}</span>
         <span className="text-[11px] font-bold text-muted-foreground tracking-widest uppercase">
           {new Date(claim.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
         </span>

@@ -5,6 +5,7 @@ import { Shield, LayoutDashboard, Map, FileText, AlertTriangle, TrendingUp, Arro
 import { cn } from './ui/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../context/AppContext';
+import { supabase } from '../lib/supabaseClient';
 
 export function AdminLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
@@ -20,7 +21,8 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     { path: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
   ];
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
     setUserData(null);
     navigate('/');
   };

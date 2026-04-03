@@ -9,11 +9,19 @@ import { cn } from '../../components/ui/utils';
 // @ts-ignore
 import confetti from 'canvas-confetti';
 import { simulatePipeline } from '../../lib/pipeline';
+import { GoogleMap, useJsApiLoader, Circle, Marker } from '@react-google-maps/api';
 
 export default function DisruptionLive() {
   const navigate = useNavigate();
-  const { disruptionState, setDisruptionState } = useApp();
+  const { disruptionState, setDisruptionState, userData } = useApp();
   const [policiesScanned, setPoliciesScanned] = useState(0);
+
+  const rawKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+  const apiKey = (typeof rawKey === 'string' ? rawKey.trim() : '');
+  const { isLoaded } = useJsApiLoader({
+    id: 'google-map-live',
+    googleMapsApiKey: apiKey,
+  });
 
   useEffect(() => {
     if (disruptionState.status === 'triggered') {
@@ -87,14 +95,69 @@ export default function DisruptionLive() {
     show: { opacity: 1, scale: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
   } as any;
 
+  const mapCenter = { lat: 20.5937, lng: 78.9629 }; // Fallback to India central
+  const userLoc = userData?.city === 'c1' ? { lat: 12.9716, lng: 77.5946 } // Bangalore
+    : userData?.city === 'c2' ? { lat: 19.0760, lng: 72.8777 } // Mumbai
+    : { lat: 20.5937, lng: 78.9629 };
+
   return (
     <div className="min-h-screen bg-background relative overflow-hidden pb-12 font-sans selection:bg-primary/20">
-      <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 z-0 pointer-events-none opacity-50" />
-      {/* Ambient Glows */}
-      <div className={cn("absolute top-0 right-0 w-[500px] h-[500px] rounded-full blur-[120px] pointer-events-none z-0 transition-colors duration-1000", getStatusBg(), "opacity-30")} />
+      
+      {/* Dynamic Background Map */}
+      <div className="fixed inset-0 z-0">
+        {isLoaded && apiKey ? (
+          <GoogleMap
+            mapContainerStyle={{ width: '100%', height: '100%' }}
+            center={userLoc}
+            zoom={12}
+            options={{
+              disableDefaultUI: true,
+              styles: [
+                { "elementType": "geometry", "stylers": [{"color": "#0F172A"}] }, // Dark slate
+                { "elementType": "labels.text.stroke", "stylers": [{"color": "#0F172A"}] },
+                { "elementType": "labels.text.fill", "stylers": [{"color": "#475569"}] },
+                { "featureType": "water", "stylers": [{"color": "#020617"}] },
+                { "featureType": "road", "elementType": "geometry", "stylers": [{"color": "#1E293B"}] },
+                { "featureType": "road", "elementType": "geometry.stroke", "stylers": [{"color": "#334155"}] }
+              ]
+            }}
+          >
+             {/* Main User Risk Zone */}
+             <Circle
+               center={userLoc}
+               radius={3000}
+               options={{
+                 fillColor: disruptionState.status === 'safe' ? '#4ADE80' : disruptionState.status === 'risk' ? '#FDE047' : '#EF4444',
+                 fillOpacity: 0.2,
+                 strokeColor: disruptionState.status === 'safe' ? '#4ADE80' : disruptionState.status === 'risk' ? '#FDE047' : '#EF4444',
+                 strokeOpacity: 0.8,
+                 strokeWeight: 2,
+               }}
+             />
+             
+             {/* Mock safe zone away from user */}
+             <Circle
+               center={{ lat: userLoc.lat + 0.05, lng: userLoc.lng + 0.05 }}
+               radius={2500}
+               options={{ fillColor: '#4ADE80', fillOpacity: 0.1, strokeColor: '#4ADE80', strokeOpacity: 0.5, strokeWeight: 1 }}
+             />
+
+             {/* Mock warning zone */}
+             <Circle
+               center={{ lat: userLoc.lat - 0.05, lng: userLoc.lng - 0.05 }}
+               radius={2000}
+               options={{ fillColor: '#FDE047', fillOpacity: 0.1, strokeColor: '#FDE047', strokeOpacity: 0.5, strokeWeight: 1 }}
+             />
+          </GoogleMap>
+        ) : (
+          <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 opacity-50" />
+        )}
+        <div className={cn("absolute inset-0 transition-colors duration-1000 mix-blend-overlay", getStatusBg(), "opacity-40 pointer-events-none")} />
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/40 to-background pointer-events-none" />
+      </div>
       
       {/* Header */}
-      <div className="pt-8 px-6 pb-6 border-b border-border bg-background/50 backdrop-blur-md sticky top-0 z-40">
+      <div className="pt-8 px-6 pb-6 border-b border-white/5 bg-background/50 backdrop-blur-xl sticky top-0 z-40 shadow-sm">
         <div className="flex items-center gap-4 mb-6">
           <Button
             variant="ghost"
@@ -154,7 +217,7 @@ export default function DisruptionLive() {
                   )}
                   initial={{ width: 0 }}
                   animate={{ width: `${disruptionState.dcs}%` }}
-                  transition={{ duration: 0.8, ease: "easeOut" }}
+                  transition={{ duration: 0.3, ease: "easeOut" }}
                 />
               </div>
 
@@ -365,7 +428,7 @@ function PipelineStep({
   return (
     <div className="relative pl-8">
       <div className={cn(
-        "absolute -left-[24px] top-1 w-12 h-12 rounded-full flex items-center justify-center border-4 border-card transition-colors duration-500 shadow-sm",
+        "absolute -left-[24px] top-1 w-12 h-12 rounded-full flex items-center justify-center border-4 border-card transition-colors duration-300 shadow-sm",
         isActive ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
       )}>
         {isLoading ? (
@@ -376,7 +439,7 @@ function PipelineStep({
           <div className="w-2.5 h-2.5 rounded-full bg-border" />
         )}
       </div>
-      <div className={cn("transition-all duration-500 pt-1", isActive ? 'opacity-100 translate-x-0' : 'opacity-40 -translate-x-2')}>
+      <div className={cn("transition-all duration-300 pt-1", isActive ? 'opacity-100 translate-x-0' : 'opacity-40 -translate-x-2')}>
         <h4 className="font-bold tracking-tight text-[15px] text-foreground">{title}</h4>
         <p className="text-[13px] font-medium text-muted-foreground mt-0.5 max-w-[90%] leading-relaxed">{subtitle}</p>
       </div>
