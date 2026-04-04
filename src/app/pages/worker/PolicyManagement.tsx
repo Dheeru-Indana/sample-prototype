@@ -10,10 +10,11 @@ import { PLANS } from '../../../constants/plans';
 import { toast } from 'sonner';
 import { calculateRisk } from '../../services/riskEngine';
 import { calculatePremium } from '../../services/pricingEngine';
+import { supabase } from '../../lib/supabaseClient';
 
 export default function PolicyManagement() {
   const navigate = useNavigate();
-  const { userData, setUserData, policies, pausePolicy, resumePolicy, cancelPolicy } = useApp();
+  const { user, userData, setUserData, policies, pausePolicy, resumePolicy, cancelPolicy, fetchPolicies } = useApp();
   
   const activePolicy = policies[policies.length - 1];
   const selectedPlan = PLANS.find((p) => p.id === activePolicy?.plan_id || p.id === userData?.selectedPlan);
@@ -36,27 +37,49 @@ export default function PolicyManagement() {
     }
   };
 
-  const handleConfirmChangePlan = () => {
-    if (userData && planToChange) {
+  const handleConfirmChangePlan = async () => {
+    if (user && userData && planToChange) {
       setIsProcessing(true);
-      setTimeout(() => {
+      try {
+        const { error } = await supabase
+          .from('policies')
+          .update({
+            plan_name: planToChange.name,
+            premium: planToChange.price,
+            coverage: planToChange.coverage,
+            status: 'ACTIVE'
+          })
+          .eq('user_id', user.id);
+
+        if (error) throw error;
+
         setUserData({ ...userData, selectedPlan: planToChange.id });
+        await fetchPolicies();
         toast.success(`Plan changed to ${planToChange.name}`);
         setPlanToChange(null);
+      } catch (err) {
+        toast.error('Failed to change plan.');
+        console.error(err);
+      } finally {
         setIsProcessing(false);
-      }, 1500);
+      }
     }
   };
 
-  const handleConfirmCancel = () => {
+  const handleConfirmCancel = async () => {
     if (activePolicy) {
       setIsProcessing(true);
-      setTimeout(() => {
-        cancelPolicy(activePolicy.id);
+      try {
+        await cancelPolicy(activePolicy.id);
+        await fetchPolicies();
         toast.success('Policy cancelled successfully');
         setShowCancelModal(false);
+      } catch (err) {
+        toast.error('Failed to cancel policy');
+        console.error(err);
+      } finally {
         setIsProcessing(false);
-      }, 1500);
+      }
     }
   };
 
@@ -227,12 +250,12 @@ export default function PolicyManagement() {
             {PLANS.map((plan) => {
               // Engine integration for plan upgrades
               const cityZones = userData?.city ? ZONES[userData.city as keyof typeof ZONES] || [] : [];
-              const zoneData: any = cityZones.find(z => z.id === userData?.zone);
+              const zoneData: any = cityZones.find(z => z.id === userData?.area);
               const floodRisk = zoneData?.zoneFloodRiskScore || 0.5;
               const aqiRisk = zoneData?.zoneAqiRiskScore || 0.5;
               
               const riskResult = calculateRisk({
-                zoneId: userData?.zone || 'ZONE',
+                zoneId: userData?.area || 'ZONE',
                 rainfall: 10, aqi: aqiRisk * 500, heatIndex: 4, floodRiskScore: floodRisk, trafficDensity: 0.6, orderDropRate: 5
               });
               const pricingResult = calculatePremium({

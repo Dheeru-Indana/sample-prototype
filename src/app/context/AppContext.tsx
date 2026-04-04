@@ -11,11 +11,11 @@ import { Session, User } from '@supabase/supabase-js';
 export interface UserData {
   id?: string;
   full_name?: string;
-  phone?: string;
+  phone_number?: string;
   platform_type?: string;
   city?: string;
   pincode?: string;
-  zone?: string;
+  area?: string;
   weekly_earnings?: number;
   upi_id?: string;
   city_tier?: string;
@@ -38,6 +38,13 @@ export interface Policy {
   status: 'active' | 'paused' | 'expired' | 'cancelled';
   start_date: string;
   end_date: string;
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  message: string;
+  timestamp: string;
 }
 
 interface DisruptionState {
@@ -71,6 +78,8 @@ export interface AppContextType {
   isOnboarded: boolean;
   setIsOnboarded: Dispatch<SetStateAction<boolean>>;
   toggleDisruptionDemo: () => void;
+  fetchPolicies: () => Promise<void>;
+  notifications: AppNotification[];
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -86,6 +95,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [userData, setUserData] = useState<UserData | null>(null);
   const [isOnboarded, setIsOnboarded] = useState(true);
   const [policies, setPolicies] = useState<Policy[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [disruptionState, setDisruptionState] = useState<DisruptionState>({
     dcs: 35,
     status: 'safe',
@@ -164,22 +174,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (mounted) setUserData(null);
       }
 
-      try {
-        const policyRes = await supabase.from('policies').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
-        if (!policyRes.error && policyRes.data && mounted) {
-          setPolicies(policyRes.data as Policy[]);
-        } else if (mounted) setPolicies([]);
-      } catch (err) {
-        if (mounted) setPolicies([]);
-      }
+      await fetchPolicies();
     };
 
     fetchData();
 
+    // Fetch Notifications
+    const fetchNotifications = async () => {
+      const { data } = await supabase.from('simulation_events').select('*').eq('user_id', user.id).order('timestamp', { ascending: false });
+      if (data && mounted) setNotifications(data as AppNotification[]);
+    };
+    fetchNotifications();
+
+    // Supabase Real-time Simulation Events
+    const channel = supabase.channel('realtime_notifications')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'simulation_events', filter: `user_id=eq.${user.id}` }, (payload) => {
+        setNotifications(prev => [payload.new as AppNotification, ...prev]);
+      })
+      .subscribe();
+
     return () => {
       mounted = false;
+      channel.unsubscribe();
     };
   }, [user]);
+
+  // Expose fetchPolicies
+  const fetchPolicies = async () => {
+    if (!user) return;
+    try {
+      const policyRes = await supabase.from('policies').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+      if (!policyRes.error && policyRes.data) {
+        setPolicies(policyRes.data as Policy[]);
+      } else {
+        setPolicies([]);
+      }
+    } catch (err) {
+      setPolicies([]);
+    }
+  };
 
   // Non-Hook Functions
   const activatePolicy = async (planId: string, premium: number, coverage: number, maxPayout: number) => {
@@ -225,7 +258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       const riskResult = calculateRisk({
-        zoneId: userData?.zone || 'ZONE-01',
+        zoneId: userData?.area || 'ZONE-01',
         rainfall: nextTelemetry.rainfall,
         aqi: nextTelemetry.aqi,
         heatIndex: nextTelemetry.heatIndex,
@@ -235,14 +268,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       const forecast = generateForecast({
-        zoneId: userData?.zone || 'ZONE-01',
+        zoneId: userData?.area || 'ZONE-01',
         currentRainfall: nextTelemetry.rainfall,
         currentAqi: nextTelemetry.aqi,
         currentHeatIndex: nextTelemetry.heatIndex
       });
 
       const trigger = evaluateTriggers({
-        zoneId: userData?.zone || 'ZONE-01',
+        zoneId: userData?.area || 'ZONE-01',
         rainfall: nextTelemetry.rainfall,
         aqi: nextTelemetry.aqi,
         heatIndex: nextTelemetry.heatIndex,
@@ -322,7 +355,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isOnboarded,
     setIsOnboarded,
     toggleDisruptionDemo,
-  }), [user, session, loading, userData, policies, disruptionState, isOnboarded]);
+    fetchPolicies,
+    notifications,
+  }), [user, session, loading, userData, policies, disruptionState, isOnboarded, notifications]);
 
   // 4. Only ONE return at the end — no early returns before hooks
   return (

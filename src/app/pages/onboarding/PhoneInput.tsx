@@ -11,7 +11,7 @@
 */
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useLocation } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { ArrowLeft, Mail, ShieldCheck, Lock, LogIn, UserPlus, User, Phone, MapPin, Wallet, CreditCard, ChevronDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -30,9 +30,12 @@ const PLATFORM_OPTIONS = [
 
 export default function PhoneInput() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, signup } = useApp();
   
-  const [isLoginMode, setIsLoginMode] = useState(true);
+  const searchParams = new URLSearchParams(location.search);
+  const modeParam = searchParams.get('mode');
+  const [isLoginMode, setIsLoginMode] = useState(modeParam === 'register' ? false : true);
   const [isWorking, setIsWorking] = useState(false);
 
   // Common Fields
@@ -242,11 +245,11 @@ export default function PhoneInput() {
         const city_tier = determineCityTier(pincode);
         const payload = {
           full_name: nameInput.trim(),
-          phone,
+          phone_number: phone,
           platform_type: platformType,
           city: city.trim(),
-          pincode,
-          zone: zone.trim(),
+          pincode: pincode,
+          area: zone.trim(),
           weekly_earnings: Number(weeklyEarnings),
           upi_id: upiId.trim(),
           city_tier: computedCityTier || determineCityTier(pincode)

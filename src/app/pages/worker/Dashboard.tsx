@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { Bell, Shield, Activity, FileText, Settings, Eye, TrendingUp, Sparkles, LogOut, X, Wallet, Building, MapPin } from 'lucide-react';
+import { Bell, Shield, Activity, FileText, Settings, Eye, TrendingUp, Sparkles, LogOut, X, Wallet, Building, MapPin, Monitor } from 'lucide-react';
 import { motion, animate, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { PLANS } from '../../../constants/plans';
@@ -12,9 +12,102 @@ import { cn } from '../../components/ui/utils';
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { userData, setUserData, disruptionState, toggleDisruptionDemo, policies, logout, user } = useApp();
+  const { userData, setUserData, disruptionState, toggleDisruptionDemo, policies, logout, user, notifications } = useApp();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [dashboardPayouts, setDashboardPayouts] = useState<any[]>([]);
+  const [showPlanModal, setShowPlanModal] = useState(false);
+  const [policyChecked, setPolicyChecked] = useState(false);
+  const [modalSelectedPlan, setModalSelectedPlan] = useState<any>(null);
+  const [activating, setActivating] = useState(false);
+  const [toast, setToast] = useState({ show: false, message: '', type: '' });
+
+  useEffect(() => {
+    if (!user || policyChecked) return;
+
+    const checkPolicy = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('policies')
+          .select('id, status')
+          .eq('user_id', user.id)
+          .eq('status', 'ACTIVE')
+          .maybeSingle();
+
+        setPolicyChecked(true);
+
+        if (!data && !error) {
+          setShowPlanModal(true);
+        }
+      } catch (err) {
+        setPolicyChecked(true);
+      }
+    };
+    checkPolicy();
+  }, [user, policyChecked]);
+
+  const handleActivatePlan = async () => {
+    if (!modalSelectedPlan || !user) return;
+
+    if (!userData?.upi_id || userData.upi_id.trim() === '') {
+      setToast({
+        show: true,
+        message: 'UPI ID is required to activate your shield. Please set it in Settings.',
+        type: 'error'
+      });
+      return;
+    }
+
+    setActivating(true);
+
+    try {
+      const { data: existing } = await supabase
+        .from('policies')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('status', 'ACTIVE')
+        .maybeSingle();
+
+      if (existing) {
+        setPolicyChecked(true);
+        setShowPlanModal(false);
+        return;
+      }
+
+      const { error } = await supabase.from('policies').insert({
+        user_id: user.id,
+        plan_name: modalSelectedPlan.name,
+        premium: modalSelectedPlan.price,
+        coverage: modalSelectedPlan.coverage,
+        status: 'ACTIVE'
+      });
+
+      if (error) throw error;
+
+      setPolicyChecked(true);
+      setShowPlanModal(false);
+      setToast({
+        show: true,
+        message: `${modalSelectedPlan.name} activated successfully. You are now protected.`,
+        type: 'success'
+      });
+    } catch (err: any) {
+      console.error('Plan activation failed:', err);
+      setToast({
+        show: true,
+        message: err?.message || 'Plan activation failed. Please try again.',
+        type: 'error'
+      });
+    } finally {
+      setActivating(false);
+    }
+  };
+
+  useEffect(() => {
+    if (toast.show) {
+      const t = setTimeout(() => setToast({ show: false, message: '', type: '' }), 4000);
+      return () => clearTimeout(t);
+    }
+  }, [toast.show]);
 
   useEffect(() => {
     async function fetchDashboardPayouts() {
@@ -127,7 +220,7 @@ export default function Dashboard() {
                className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0"
              >
                <Bell className="w-5 h-5" />
-               <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-destructive rounded-full border border-card" />
+               {notifications.length > 0 && <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-destructive rounded-full border border-card" />}
              </Button>
              <Button
                variant="ghost"
@@ -136,6 +229,14 @@ export default function Dashboard() {
                className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0"
              >
                <Settings className="w-5 h-5" />
+             </Button>
+             <Button
+               variant="ghost"
+               size="icon"
+               onClick={() => navigate('/app-settings')}
+               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0"
+             >
+               <Monitor className="w-5 h-5" />
              </Button>
              <Button
                variant="ghost"
@@ -245,10 +346,10 @@ export default function Dashboard() {
                 <div className="w-8 h-8 rounded-lg bg-pink-500/10 flex items-center justify-center">
                    <MapPin className="w-4 h-4 text-pink-500" />
                 </div>
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Zone</span>
+                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Area</span>
              </div>
              <div className="text-lg font-bold tracking-tight text-foreground truncate">
-                {userData?.zone || 'Not set'}
+                {userData?.area || 'Not set'}
              </div>
           </Card>
         </motion.div>
@@ -452,6 +553,128 @@ export default function Dashboard() {
           </>
         )}
       </AnimatePresence>
+
+      {/* Plan selection Modal */}
+      {showPlanModal && (
+        <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 md:p-8">
+            <div className="text-center mb-8">
+              <h2 className="text-2xl font-bold text-slate-800 font-[Plus_Jakarta_Sans]">
+                Choose Your Protection Plan
+              </h2>
+              <p className="text-slate-500 text-sm mt-2">
+                You are not covered yet. Select a plan to activate your GigKavacham shield and protect your income.
+              </p>
+              <div className="mt-3 inline-flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-full px-4 py-1.5">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                <span className="text-amber-700 text-xs font-medium">You are currently unprotected</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+              {PLANS.map((plan) => (
+                <div
+                  key={plan.id}
+                  onClick={() => setModalSelectedPlan(plan)}
+                  className={`relative border-2 rounded-xl p-5 cursor-pointer transition-all duration-200 ${
+                    modalSelectedPlan?.id === plan.id
+                      ? 'border-indigo-600 bg-indigo-50 shadow-lg scale-[1.02]'
+                      : 'border-slate-200 hover:border-indigo-300 bg-white'
+                  }`}
+                >
+                  {plan.recommended && (
+                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-xs font-semibold px-3 py-1 rounded-full whitespace-nowrap">
+                      Recommended
+                    </div>
+                  )}
+
+                  <h3 className="font-bold text-slate-800 text-lg mb-1">{plan.name}</h3>
+
+                  <div className="flex items-baseline gap-1 mb-3">
+                    <span className="text-2xl font-bold text-indigo-600 font-[JetBrains_Mono]">
+                      ₹{plan.price}
+                    </span>
+                    <span className="text-slate-400 text-sm">/week</span>
+                  </div>
+
+                  <div className="text-xs text-slate-500 mb-3">
+                    Coverage up to{' '}
+                    <span className="font-semibold text-slate-700 font-[JetBrains_Mono]">
+                      ₹{plan.coverage.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-slate-400 mb-4">
+                    Weekly payout cap:{' '}
+                    <span className="font-medium text-slate-600 font-[JetBrains_Mono]">
+                      ₹{plan.maxPayout.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  <ul className="space-y-1.5">
+                    {plan.triggers.map((feature, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-slate-600">
+                        <span className="text-green-500 mt-0.5">✓</span>
+                        {feature} Protection
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="mt-4 text-xs text-slate-400 italic">
+                    {plan.description}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {modalSelectedPlan && (
+              <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 mb-6">
+                <p className="text-sm text-indigo-800 font-medium">
+                  You selected <span className="font-bold">{modalSelectedPlan.name}</span> — ₹{modalSelectedPlan.price}/week
+                </p>
+                <p className="text-xs text-indigo-500 mt-1">
+                  Payout UPI: {userData?.upi_id || 'Not set — update in settings'}
+                </p>
+              </div>
+            )}
+
+            <button
+              onClick={handleActivatePlan}
+              disabled={!modalSelectedPlan || activating}
+              className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold py-4 rounded-xl transition-all duration-200 text-base flex items-center justify-center gap-2"
+            >
+              {activating ? (
+                <>
+                  <span className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
+                  Activating...
+                </>
+              ) : (
+                <>
+                  🛡️ Activate {modalSelectedPlan?.name || 'Plan'} — ₹{modalSelectedPlan?.price || ''}/week
+                </>
+              )}
+            </button>
+
+            <p className="text-center mt-4">
+              <button
+                onClick={() => {
+                  setShowPlanModal(false);
+                  setPolicyChecked(true);
+                }}
+                className="text-xs text-slate-400 hover:text-slate-600 underline underline-offset-2 transition-colors"
+              >
+                I'll choose a plan later (not recommended)
+              </button>
+            </p>
+          </div>
+        </div>
+      )}
+
+      {toast.show && (
+        <div className={`fixed bottom-6 right-6 z-[100] px-5 py-3 rounded-xl shadow-xl text-white text-sm font-medium flex items-center gap-2 transition-all ${toast.type === 'success' ? 'bg-green-600' : 'bg-red-500'}`}>
+          {toast.type === 'success' ? '✓' : '✗'} {toast.message}
+        </div>
+      )}
     </div>
   );
 }

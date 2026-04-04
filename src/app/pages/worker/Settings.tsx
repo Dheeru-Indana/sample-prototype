@@ -1,12 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, Save, User, Briefcase, CreditCard } from 'lucide-react';
+import { ArrowLeft, Save, User, Briefcase, CreditCard, MapPin } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabaseClient';
 import { toast } from 'sonner';
 
+// IMPORTANT: Run this in Supabase SQL Editor before using DOB:
+// alter table profiles add column if not exists date_of_birth date;
+// alter table profiles add column if not exists emergency_contact_name text;
+// alter table profiles add column if not exists emergency_contact_phone text;
+// After running, go to Supabase → API → click "Reload schema"
+// OR wait 60 seconds for cache to refresh automatically.
 export default function Settings() {
   const navigate = useNavigate();
   const { user, userData, setUserData } = useApp();
@@ -14,13 +20,14 @@ export default function Settings() {
 
   const [formData, setFormData] = useState({
     full_name: '',
-    phone: '',
+    phone_number: '',
     email: '',
     dob: '',
     emergency_contact: '',
     platform_type: '',
     city: '',
-    zone: '',
+    pincode: '',
+    area: '',
     weekly_earnings: '',
     upi_id: '',
   });
@@ -29,13 +36,14 @@ export default function Settings() {
     if (userData) {
       setFormData({
         full_name: userData.full_name || '',
-        phone: userData.phone || '',
+        phone_number: userData.phone_number || '',
         email: user?.email || '',
-        dob: userData.dob || '',
+        dob: userData.date_of_birth || '',
         emergency_contact: userData.emergency_contact || '',
         platform_type: userData.platform_type || '',
         city: userData.city || '',
-        zone: userData.zone || '',
+        pincode: userData.pincode || '',
+        area: userData.area || '',
         weekly_earnings: userData.weekly_earnings?.toString() || '',
         upi_id: userData.upi_id || '',
       });
@@ -51,34 +59,67 @@ export default function Settings() {
     setIsSaving(true);
     
     // Explicit mappings ensuring correct numbers casting mapping cleanly over DB structures
-    const updatePayload = {
+    const updatePayload: Record<string, any> = {
       full_name: formData.full_name,
-      phone: formData.phone,
-      dob: formData.dob,
+      phone_number: formData.phone_number,
       emergency_contact: formData.emergency_contact,
       platform_type: formData.platform_type,
       city: formData.city,
-      zone: formData.zone,
+      pincode: formData.pincode,
+      area: formData.area,
       weekly_earnings: parseFloat(formData.weekly_earnings) || 0,
       upi_id: formData.upi_id,
+      updated_at: new Date().toISOString(),
     };
+
+    if (formData.dob && formData.dob !== '') {
+      updatePayload.date_of_birth = formData.dob;
+    }
 
     const { data, error } = await supabase
       .from('profiles')
       .update(updatePayload)
       .eq('id', user.id)
       .select()
-      .single();
+      .maybeSingle();
 
     if (!error && data) {
       setUserData(data);
       toast.success('Profile updated successfully', {
         description: 'Your settings have been saved to the secure network.'
       });
-    } else {
-      toast.error('Failed to update profile', {
-        description: error?.message || 'An unexpected error occurred.'
-      });
+    } else if (error) {
+      if (error.message.includes('schema cache') || error.message.includes('date_of_birth')) {
+        toast.error('Date of Birth could not be saved', {
+          description: 'Please contact support or leave it blank for now.'
+        });
+        
+        const { date_of_birth, ...dataWithoutDob } = updatePayload;
+        
+        const { data: retryData, error: retryError } = await supabase
+          .from('profiles')
+          .update(dataWithoutDob)
+          .eq('id', user.id)
+          .select()
+          .maybeSingle();
+          
+        if (!retryError && retryData) {
+          setUserData(retryData);
+          toast.success('Profile updated successfully', {
+             description: '(without Date of Birth)'
+          });
+        } else {
+          toast.error('Failed to save details. Please try again', {
+            description: retryError?.message || 'An unexpected error occurred.'
+          });
+          console.error("Failed to update retry data:", retryError);
+        }
+      } else {
+        toast.error('Failed to save details. Please try again', {
+          description: error?.message || 'An unexpected error occurred.'
+        });
+        console.error("Failed to update profile:", error);
+      }
     }
     
     setIsSaving(false);
@@ -116,10 +157,6 @@ export default function Settings() {
             </div>
             <div className="grid grid-cols-2 gap-3">
                <div>
-                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">Phone Number</label>
-                  <input name="phone" value={formData.phone} onChange={handleChange} className="w-full bg-background border border-input rounded-xl px-4 py-2.5 text-sm font-medium focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="+91..." />
-               </div>
-               <div>
                   <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">Date of Birth</label>
                   <input name="dob" type="date" value={formData.dob} onChange={handleChange} className="w-full bg-background border border-input rounded-xl px-4 py-2.5 text-sm font-medium focus:ring-1 focus:ring-primary outline-none transition-all" />
                </div>
@@ -156,6 +193,15 @@ export default function Settings() {
                     <option value="Ola">Ola</option>
                  </select>
                </div>
+               {/* Phone Input */}
+              <div className="space-y-1.5 flex flex-col justify-end">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-widest px-1">Phone Number</label>
+                <div className="flex items-center gap-3 p-3 bg-muted/20 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 transition-all group hover:bg-muted/30">
+                  <input type="tel" name="phone_number" value={formData.phone_number} onChange={handleChange} className="w-full bg-transparent border-0 text-foreground text-sm font-medium focus:outline-none placeholder:text-muted-foreground/30" placeholder="e.g. 9876543210"/>
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
                <div>
                  <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">Weekly Earn</label>
                  <div className="relative">
@@ -164,20 +210,43 @@ export default function Settings() {
                  </div>
                </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-               <div>
-                 <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">City</label>
-                 <input name="city" value={formData.city} onChange={handleChange} className="w-full bg-background border border-input rounded-xl px-4 py-2.5 text-sm font-medium focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="E.g. Bangalore" />
-               </div>
-               <div>
-                 <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">Active Zone</label>
-                 <input name="zone" value={formData.zone} onChange={handleChange} className="w-full bg-background border border-input rounded-xl px-4 py-2.5 text-sm font-medium focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="E.g. BLR-NOR-1" />
-               </div>
-            </div>
           </div>
         </Card>
 
-        {/* Section 3: Payout Settings */}
+        {/* Section 3: Geographic Details */}
+        <div className="mt-8">
+          <h2 className="text-sm font-bold tracking-widest text-primary uppercase mb-4 px-1 flex items-center gap-2"><MapPin className="w-4 h-4" /> Location Context</h2>
+          <Card className="p-1 bg-card/40 border border-white/5 rounded-[2rem] shadow-sm">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-white/5 overflow-hidden rounded-[2rem]">
+              
+              {/* City */}
+              <div className="space-y-1.5 flex flex-col justify-end bg-card p-4 hover:bg-muted/10 transition-colors">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-widest px-1">Operational City</label>
+                <div className="flex items-center gap-3 p-3 bg-muted/20 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 transition-all flex-1">
+                  <input type="text" name="city" value={formData.city} onChange={handleChange} className="w-full bg-transparent border-0 text-foreground text-sm font-medium focus:outline-none placeholder:text-muted-foreground/30" placeholder="e.g. Mumbai"/>
+                </div>
+              </div>
+
+              {/* Pincode */}
+              <div className="space-y-1.5 flex flex-col justify-end bg-card p-4 hover:bg-muted/10 transition-colors">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-widest px-1">Pincode</label>
+                <div className="flex items-center gap-3 p-3 bg-muted/20 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 transition-all flex-1">
+                  <input type="text" name="pincode" value={formData.pincode} onChange={handleChange} className="w-full bg-transparent border-0 text-foreground text-sm font-medium focus:outline-none placeholder:text-muted-foreground/30" placeholder="e.g. 400001"/>
+                </div>
+              </div>
+
+              {/* Area / Zone */}
+              <div className="space-y-1.5 flex flex-col justify-end bg-card p-4 md:col-span-2 hover:bg-muted/10 transition-colors">
+                <label className="text-xs font-semibold text-muted-foreground uppercase tracking-widest px-1">Area / Locality</label>
+                <div className="flex items-center gap-3 p-3 bg-muted/20 border border-white/5 rounded-2xl focus-within:ring-2 focus-within:ring-primary/50 transition-all flex-1">
+                  <input type="text" name="area" value={formData.area} onChange={handleChange} className="w-full bg-transparent border-0 text-foreground text-sm font-medium focus:outline-none placeholder:text-muted-foreground/30" placeholder="e.g. Andheri East"/>
+                </div>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        {/* Section 4: Payout Settings */}
         <Card className="p-5 border-border rounded-2xl bg-card shadow-sm space-y-4 mb-8">
           <div className="flex items-center gap-2 text-primary border-b border-border pb-3 mb-4">
             <CreditCard className="w-5 h-5" />

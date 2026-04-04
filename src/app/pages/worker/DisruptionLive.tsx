@@ -9,6 +9,7 @@ import { cn } from '../../components/ui/utils';
 // @ts-ignore
 import confetti from 'canvas-confetti';
 import { simulatePipeline } from '../../lib/pipeline';
+
 import { GoogleMap, useJsApiLoader, Circle, Marker } from '@react-google-maps/api';
 
 export default function DisruptionLive() {
@@ -23,41 +24,41 @@ export default function DisruptionLive() {
     googleMapsApiKey: apiKey,
   });
 
-  useEffect(() => {
-    if (disruptionState.status === 'triggered') {
-      const interval = setInterval(() => {
-        setPoliciesScanned((prev) => {
-          const next = prev + Math.floor(Math.random() * 400 + 100);
-          if (next > 12435 && disruptionState.pipelineStatus === 'PAYOUT_SUCCESS') {
-            clearInterval(interval);
-            return 12435;
-          }
-          return next > 12435 ? 12435 : next;
-        });
-      }, 100);
-      return () => clearInterval(interval);
-    } else {
-      setPoliciesScanned(0);
-    }
-  }, [disruptionState.status, disruptionState.pipelineStatus]);
+  const [userLoc, setUserLoc] = useState({ lat: 20.5937, lng: 78.9629 });
 
   useEffect(() => {
-    if (disruptionState.status === 'triggered' && disruptionState.pipelineStatus === 'IDLE') {
-      simulatePipeline(
-        setDisruptionState, 
-        disruptionState.simulationType === 'fraud_fail', 
-        disruptionState.simulationType === 'payout_fail'
-      );
+    if (isLoaded && window.google) {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            setUserLoc({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          },
+          (err) => {
+            // Fallback to Geocoding zone/city
+            const geocoder = new window.google.maps.Geocoder();
+            const address = `${userData?.area || ''} ${userData?.city || ''} India`.trim();
+            if (address.length > 5) {
+              geocoder.geocode({ address }, (results: any, status: any) => {
+                if (status === 'OK' && results?.[0]) {
+                  setUserLoc({ lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() });
+                }
+              });
+            }
+          }
+        );
+      } else {
+         const geocoder = new window.google.maps.Geocoder();
+         const address = `${userData?.area || ''} ${userData?.city || ''} India`.trim();
+         if (address.length > 5) {
+           geocoder.geocode({ address }, (results: any, status: any) => {
+             if (status === 'OK' && results?.[0]) {
+               setUserLoc({ lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() });
+             }
+           });
+         }
+      }
     }
-    
-    if (disruptionState.pipelineStatus === 'PAYOUT_SUCCESS') {
-      confetti({
-        particleCount: 150,
-        spread: 70,
-        origin: { y: 0.6 },
-      });
-    }
-  }, [disruptionState.status, disruptionState.pipelineStatus, setDisruptionState]);
+  }, [isLoaded, userData?.area, userData?.city]);
 
   const getStatusColor = () => {
     switch (disruptionState.status) {
@@ -90,49 +91,14 @@ export default function DisruptionLive() {
     hidden: { opacity: 0 },
     show: { opacity: 1, transition: { staggerChildren: 0.1 } }
   } as any;
+  
   const itemVariants = {
     hidden: { opacity: 0, scale: 0.95, y: 10 },
     show: { opacity: 1, scale: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
   } as any;
 
-  const [userLoc, setUserLoc] = useState({ lat: 20.5937, lng: 78.9629 });
-
-  useEffect(() => {
-    if (isLoaded && window.google) {
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            setUserLoc({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-          },
-          (err) => {
-            // Fallback to Geocoding zone/city
-            const geocoder = new window.google.maps.Geocoder();
-            const address = `${userData?.zone || ''} ${userData?.city || ''} India`.trim();
-            if (address.length > 5) {
-              geocoder.geocode({ address }, (results: any, status: any) => {
-                if (status === 'OK' && results?.[0]) {
-                  setUserLoc({ lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() });
-                }
-              });
-            }
-          }
-        );
-      } else {
-         const geocoder = new window.google.maps.Geocoder();
-         const address = `${userData?.zone || ''} ${userData?.city || ''} India`.trim();
-         if (address.length > 5) {
-           geocoder.geocode({ address }, (results: any, status: any) => {
-             if (status === 'OK' && results?.[0]) {
-               setUserLoc({ lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() });
-             }
-           });
-         }
-      }
-    }
-  }, [isLoaded, userData?.zone, userData?.city]);
-
   return (
-    <div className="min-h-screen bg-background relative overflow-hidden pb-12 font-sans selection:bg-primary/20">
+    <div className="relative w-full min-h-screen pb-12 font-sans selection:bg-primary/20">
       
       {/* Dynamic Background Map */}
       <div className="fixed inset-0 z-0">
@@ -149,7 +115,9 @@ export default function DisruptionLive() {
                 { "elementType": "labels.text.fill", "stylers": [{"color": "#475569"}] },
                 { "featureType": "water", "stylers": [{"color": "#020617"}] },
                 { "featureType": "road", "elementType": "geometry", "stylers": [{"color": "#1E293B"}] },
-                { "featureType": "road", "elementType": "geometry.stroke", "stylers": [{"color": "#334155"}] }
+                { "featureType": "road", "elementType": "geometry.stroke", "stylers": [{"color": "#334155"}] },
+                { "featureType": "poi", "stylers": [{"visibility": "off"}] },
+                { "featureType": "transit", "stylers": [{"visibility": "off"}] }
               ]
             }}
           >
@@ -186,6 +154,9 @@ export default function DisruptionLive() {
         <div className={cn("absolute inset-0 transition-colors duration-1000 mix-blend-overlay", getStatusBg(), "opacity-40 pointer-events-none")} />
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/40 to-background pointer-events-none" />
       </div>
+
+      {/* DCS PANEL on top */}
+      <div className="relative z-20 mx-auto w-full">
       
       {/* Header */}
       <div className="pt-8 px-6 pb-6 border-b border-white/5 bg-background/50 backdrop-blur-xl sticky top-0 z-40 shadow-sm">
@@ -405,6 +376,7 @@ export default function DisruptionLive() {
           )}
         </AnimatePresence>
       </motion.div>
+      </div>
     </div>
   );
 }
@@ -477,4 +449,3 @@ function PipelineStep({
     </div>
   );
 }
-

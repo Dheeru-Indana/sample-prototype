@@ -1,11 +1,13 @@
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/button';
-import { ArrowLeft, CheckCircle2, AlertTriangle, Info, BellRing } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, AlertTriangle, Info, BellRing, BellOff } from 'lucide-react';
 import { motion } from 'motion/react';
-import { MOCK_NOTIFICATIONS } from '../../lib/mock-data';
+import { useApp } from '../../context/AppContext';
+import type { AppNotification } from '../../context/AppContext';
 
 export default function Notifications() {
   const navigate = useNavigate();
+  const { notifications } = useApp();
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -56,11 +58,19 @@ export default function Notifications() {
           animate="show"
           className="space-y-4"
         >
-          {MOCK_NOTIFICATIONS.map((notification) => (
+          {notifications.length > 0 ? notifications.map((notification) => (
             <motion.div key={notification.id} variants={itemVariants as any}>
               <NotificationCard notification={notification} />
             </motion.div>
-          ))}
+          )) : (
+            <div className="p-12 border border-dashed border-border rounded-3xl flex flex-col items-center justify-center text-center">
+               <div className="w-16 h-16 bg-muted/50 rounded-full flex items-center justify-center mb-4 text-muted-foreground/50">
+                  <BellOff className="w-8 h-8" />
+               </div>
+               <h3 className="font-semibold text-lg text-foreground mb-1">All Caught Up</h3>
+               <p className="text-sm text-muted-foreground">You have no active alerts or notifications right now.</p>
+            </div>
+          )}
         </motion.div>
 
         {/* Info Box */}
@@ -80,13 +90,14 @@ export default function Notifications() {
   );
 }
 
-function NotificationCard({ notification }: { notification: typeof MOCK_NOTIFICATIONS[0] }) {
+function NotificationCard({ notification }: { notification: AppNotification }) {
   const getIconAndColor = () => {
     switch (notification.type) {
-      case 'payout':
-        return { icon: <CheckCircle2 className="w-5 h-5 text-accent" />, bg: 'bg-accent/10 border-accent/20' };
-      case 'warning':
+      case 'Payout Failure':
+        return { icon: <AlertTriangle className="w-5 h-5 text-destructive" />, bg: 'bg-destructive/10 border-destructive/20' };
+      case 'Fraud Review':
         return { icon: <AlertTriangle className="w-5 h-5 text-warning" />, bg: 'bg-warning/10 border-warning/20' };
+      case 'AQI Hazard':
       case 'info':
       default:
         return { icon: <Info className="w-5 h-5 text-primary" />, bg: 'bg-primary/10 border-primary/20' };

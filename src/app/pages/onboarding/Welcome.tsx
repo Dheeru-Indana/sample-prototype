@@ -36,8 +36,8 @@ function Navbar() {
           <span className="font-bold text-lg tracking-tight">GigKavacham</span>
         </div>
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={() => navigate('/dashboard')} className="hidden sm:inline-flex">Login</Button>
-          <Button onClick={() => navigate('/onboarding/phone')}>Get Protected</Button>
+          <Button variant="ghost" onClick={() => navigate('/onboarding/phone?mode=login')} className="hidden sm:inline-flex">Login</Button>
+          <Button onClick={() => navigate('/onboarding/phone?mode=register')}>Get Protected</Button>
         </div>
       </div>
     </header>
@@ -61,7 +61,7 @@ function HeroSection() {
           <span className="block font-semibold mt-2 text-foreground">No claims. No questions. No wait.</span>
         </motion.p>
         <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} transition={{ delay:0.3 }} className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-6">
-           <Button onClick={() => navigate('/onboarding/phone')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto shadow-lg shadow-primary/25">
+           <Button onClick={() => navigate('/onboarding/phone?mode=register')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto shadow-lg shadow-primary/25">
              Get Protected in 60s <ChevronRight className="ml-2 w-5 h-5"/>
            </Button>
            <Button variant="outline" onClick={() => navigate('/admin/login')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto bg-background/50 backdrop-blur-sm">
@@ -244,6 +244,27 @@ function LiveSimulationSection() {
 }
 
 function PricingSection() {
+  const [tier, setTier] = useState("Tier 1 (Metro)");
+  const [earnings, setEarnings] = useState("₹500 - ₹800");
+  const [premium, setPremium] = useState<number | null>(null);
+  const [benefit, setBenefit] = useState<number | null>(null);
+
+  const calculatePremium = () => {
+    let base = 75;
+    let multiplier = 1;
+    let cover = 3500;
+    
+    if (tier.includes("Tier 2")) { base -= 15; multiplier = 0.9; }
+    if (tier.includes("Tier 3")) { base -= 25; multiplier = 0.8; }
+    
+    if (earnings.includes("1200+")) { base += 20; cover += 2500; }
+    else if (earnings.includes("800 -")) { base += 10; cover += 1500; }
+
+    const finalPremium = Math.round((base - 5) * multiplier); // Simple safety discount minus 5
+    setPremium(finalPremium);
+    setBenefit(cover);
+  };
+
   return (
     <section className="py-24 px-6 bg-muted/30">
       <div className="max-w-6xl mx-auto flex flex-col lg:flex-row gap-16 items-center">
@@ -267,7 +288,7 @@ function PricingSection() {
            <div className="space-y-6 mb-8">
              <div>
                <label className="text-sm font-medium">City Tier</label>
-               <select className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1">
+               <select value={tier} onChange={(e) => setTier(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1">
                  <option>Tier 1 (Metro)</option>
                  <option>Tier 2 (Emerging)</option>
                  <option>Tier 3 (Suburban)</option>
@@ -275,19 +296,30 @@ function PricingSection() {
              </div>
              <div>
                <label className="text-sm font-medium">Declared Daily Earnings</label>
-               <select className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1">
+               <select value={earnings} onChange={(e) => setEarnings(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1">
                  <option>₹500 - ₹800</option>
                  <option>₹800 - ₹1200</option>
                  <option>₹1200+</option>
                </select>
              </div>
+             
+             <Button onClick={calculatePremium} className="w-full h-11 text-base">Check Now</Button>
            </div>
 
-           <div className="p-6 bg-primary/5 rounded-2xl border border-primary/20 text-center">
-              <p className="text-sm text-muted-foreground mb-1">Estimated Weekly Premium</p>
-              <p className="text-4xl font-bold text-primary">₹68</p>
-              <p className="text-xs text-muted-foreground mt-2">Deducted automatically every Sunday</p>
-           </div>
+           {premium !== null && (
+             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+               <div className="p-6 bg-primary/5 rounded-[1.5rem] border border-primary/20 text-center">
+                  <p className="text-sm text-muted-foreground mb-1">Estimated Weekly Premium</p>
+                  <p className="text-4xl font-bold text-primary">₹{premium}</p>
+                  <p className="text-xs text-muted-foreground mt-2">Deducted automatically</p>
+               </div>
+               
+               <div className="p-4 bg-accent/5 rounded-2xl border border-accent/20 flex flex-col items-center justify-center">
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-1">Estimated Weekly Benefit</p>
+                  <p className="text-2xl font-bold text-accent tracking-tight">₹{benefit}</p>
+               </div>
+             </motion.div>
+           )}
          </motion.div>
       </div>
     </section>

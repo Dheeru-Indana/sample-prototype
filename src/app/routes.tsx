@@ -17,6 +17,7 @@ const PolicyManagement = React.lazy(() => import('./pages/worker/PolicyManagemen
 const PolicyDocument = React.lazy(() => import('./pages/worker/PolicyDocument'));
 const Notifications = React.lazy(() => import('./pages/worker/Notifications'));
 const Settings = React.lazy(() => import('./pages/worker/Settings'));
+const AppSettings = React.lazy(() => import('./pages/worker/AppSettings'));
 
 const AdminOverview = React.lazy(() => import('./pages/admin/Overview'));
 const AdminHeatMap = React.lazy(() => import('./pages/admin/HeatMap'));
@@ -83,6 +84,7 @@ export const router = createBrowserRouter([
       { path: 'policy-document', Component: Protected(PolicyDocument) },
       { path: 'notifications', Component: Protected(Notifications) },
       { path: 'settings', Component: Protected(Settings) },
+      { path: 'app-settings', Component: Protected(AppSettings) },
       
       // Admin Dashboard
       { path: 'admin/login', Component: Loadable(AdminLogin) },

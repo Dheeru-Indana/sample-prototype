@@ -59,6 +59,22 @@ export default function AdminOverview() {
              simulationType: type,
              insight: 'Supervised Disruption Simulation'
          });
+
+         // Natively dispatch simulation events globally replacing static contexts
+         const broadcastEvent = async () => {
+             const { data: usersWithPolicies } = await supabase.from('policies').select('user_id').eq('status', 'ACTIVE');
+             if (usersWithPolicies && usersWithPolicies.length > 0) {
+                 const events = usersWithPolicies.map(p => ({
+                     user_id: p.user_id,
+                     type: type === 'success' ? 'AQI Hazard' : type === 'fraud_fail' ? 'Fraud Review' : 'Payout Failure',
+                     message: type === 'success' ? 'Extreme AQI thresholds breached. Autonomous payouts initialized.' : 'Automated Review Pipeline triggered. Coverage verifying.',
+                     timestamp: new Date().toISOString()
+                 }));
+                 await supabase.from('simulation_events').insert(events);
+             }
+         };
+         broadcastEvent();
+
          toast.success('Simulation triggered! Check Worker App Live View.');
       }
     }, 50);
