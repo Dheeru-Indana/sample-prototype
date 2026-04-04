@@ -6,9 +6,7 @@ import { generateForecast } from '../services/forecastEngine';
 import { evaluateTriggers } from '../services/triggerEngine';
 import { supabase } from '../lib/supabaseClient';
 import { useNavigate, useLocation } from 'react-router';
-import { Session, User } from '@supabase/supabase-js';
-
-export interface UserData {
+import { Session, User } from '@supabase/supabase-js';export interface UserData {
   id?: string;
   full_name?: string;
   phone_number?: string;
@@ -32,10 +30,14 @@ export interface UserData {
 export interface Policy {
   id: string;
   plan_id: string;
+  plan_name?: string;
+  weekly_premium?: number;
+  coverage_amount?: number;
+  weekly_payout_cap?: number;
   premium: number;
   coverage: number;
   max_payout: number;
-  status: 'active' | 'paused' | 'expired' | 'cancelled';
+  status: 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'CANCELLED' | 'PENDING CHANGE';
   start_date: string;
   end_date: string;
 }
@@ -80,6 +82,12 @@ export interface AppContextType {
   toggleDisruptionDemo: () => void;
   fetchPolicies: () => Promise<void>;
   notifications: AppNotification[];
+  refetchNotifications: () => void;
+  unreadCount: number;
+  markAllRead: () => Promise<void>;
+  markOneRead: (notifId: string) => Promise<void>;
+  activePolicy: any;
+  refetchActivePolicy: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -93,9 +101,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [userData, setUserData] = useState<UserData | null>(null);
+  const [activePolicy, setActivePolicy] = useState<any>(null);
   const [isOnboarded, setIsOnboarded] = useState(true);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [disruptionState, setDisruptionState] = useState<DisruptionState>({
     dcs: 35,
     status: 'safe',
@@ -164,32 +174,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const fetchData = async () => {
-      try {
-        const profileRes = await supabase.from('profiles').select('*').eq('id', user.id).single();
-        if (!profileRes.error && profileRes.data && mounted) {
-          setUserData(profileRes.data);
-        } else if (mounted) setUserData(null);
-      } catch (err) {
+    const fetchProfile = async () => {
+      console.log('[AppContext] Fetching profile for:', user.id);
+
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+
+      if (error) {
+        console.error('[AppContext] Profile fetch failed:', error);
         if (mounted) setUserData(null);
+        return;
       }
 
+      console.log('[AppContext] Profile loaded:', data);
+      if (mounted) {
+        setUserData(data);
+      }
       await fetchPolicies();
     };
 
-    fetchData();
+    fetchProfile();
 
     // Fetch Notifications
     const fetchNotifications = async () => {
-      const { data } = await supabase.from('simulation_events').select('*').eq('user_id', user.id).order('timestamp', { ascending: false });
-      if (data && mounted) setNotifications(data as AppNotification[]);
+      if (!user) return;
+      const { data } = await supabase.from('notifications').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+      if (data && mounted) {
+        setNotifications(data as AppNotification[]);
+        setUnreadCount(data.filter((n: any) => !n.read).length);
+      }
     };
     fetchNotifications();
 
     // Supabase Real-time Simulation Events
     const channel = supabase.channel('realtime_notifications')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'simulation_events', filter: `user_id=eq.${user.id}` }, (payload) => {
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, (payload) => {
         setNotifications(prev => [payload.new as AppNotification, ...prev]);
+        setUnreadCount(prev => prev + 1);
       })
       .subscribe();
 
@@ -197,7 +221,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
       mounted = false;
       channel.unsubscribe();
     };
-  }, [user]);
+  }, [user?.id]);
+
+  const refetchNotifications = async () => {
+    if (!user) return;
+    try {
+      const { data } = await supabase.from('notifications').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+      if (data) {
+        setNotifications(data as AppNotification[]);
+        setUnreadCount(data.filter((n: any) => !n.read).length);
+      }
+    } catch (err) {}
+  };
+
+  const markAllRead = async () => {
+    if (!user) return;
+    await supabase.from('notifications').update({ read: true }).eq('user_id', user.id).eq('read', false);
+    setUnreadCount(0);
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+  };
+
+  const markOneRead = async (notifId: string) => {
+    await supabase.from('notifications').update({ read: true }).eq('id', notifId);
+    setNotifications(prev => prev.map(n => n.id === notifId ? { ...n, read: true } : n));
+    setUnreadCount(prev => Math.max(0, prev - 1));
+  };
+
+  const refetchActivePolicy = async () => {
+    if (!user?.id) return;
+    try {
+      const { data, error } = await supabase
+        .from('policies')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (error) throw error;
+      setActivePolicy(data ?? null);
+      console.log('[Policy] Fetched:', data);
+    } catch (e) {
+      console.error('[Policy] Fetch failed:', e);
+      setActivePolicy(null);
+    }
+  };
+
+  useEffect(() => {
+    if (user?.id) refetchActivePolicy();
+  }, [user?.id]);
 
   // Expose fetchPolicies
   const fetchPolicies = async () => {
@@ -214,16 +286,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Non-Hook Functions
   const activatePolicy = async (planId: string, premium: number, coverage: number, maxPayout: number) => {
     if (!user) return;
     const newPolicy = {
         user_id: user.id,
         plan_id: planId,
-        premium,
-        coverage,
-        max_payout: maxPayout,
-        status: 'active',
+        plan_name: PLANS.find(p => p.id === planId)?.name || 'Shield',
+        weekly_premium: premium,
+        coverage_amount: coverage,
+        weekly_payout_cap: maxPayout,
+        status: 'ACTIVE',
         start_date: new Date().toISOString(),
         end_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
     };
@@ -234,17 +306,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const pausePolicy = async (id: string) => {
-    const { data } = await supabase.from('policies').update({ status: 'paused' }).eq('id', id).select();
+    const { data } = await supabase.from('policies').update({ status: 'PAUSED' }).eq('id', id).select();
     if (data) setPolicies(prev => prev.map(p => p.id === id ? data[0] : p));
   };
 
   const resumePolicy = async (id: string) => {
-    const { data } = await supabase.from('policies').update({ status: 'active' }).eq('id', id).select();
+    const { data } = await supabase.from('policies').update({ status: 'ACTIVE' }).eq('id', id).select();
     if (data) setPolicies(prev => prev.map(p => p.id === id ? data[0] : p));
   };
 
   const cancelPolicy = async (id: string) => {
-    const { data } = await supabase.from('policies').update({ status: 'cancelled' }).eq('id', id).select();
+    const { data } = await supabase.from('policies').update({ status: 'CANCELLED' }).eq('id', id).select();
     if (data) setPolicies(prev => prev.map(p => p.id === id ? data[0] : p));
   };
 
@@ -356,8 +428,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setIsOnboarded,
     toggleDisruptionDemo,
     fetchPolicies,
+    refetchNotifications,
     notifications,
-  }), [user, session, loading, userData, policies, disruptionState, isOnboarded, notifications]);
+    unreadCount,
+    markAllRead,
+    markOneRead,
+    activePolicy,
+    refetchActivePolicy
+  }), [user, session, loading, userData, policies, disruptionState, isOnboarded, notifications, unreadCount, activePolicy]);
 
   // 4. Only ONE return at the end — no early returns before hooks
   return (

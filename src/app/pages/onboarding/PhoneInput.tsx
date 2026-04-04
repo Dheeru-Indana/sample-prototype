@@ -17,6 +17,8 @@ import { ArrowLeft, Mail, ShieldCheck, Lock, LogIn, UserPlus, User, Phone, MapPi
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import { useApp } from '../../context/AppContext';
+import { supabase } from '../../lib/supabaseClient';
+import { seedDemoAccount } from '../../../services/demo/seedDemoData';
 
 const PLATFORM_OPTIONS = [
   'Delivery Partner', 
@@ -231,39 +233,80 @@ export default function PhoneInput() {
     
     try {
       if (isLoginMode) {
-        const { error } = await login(email, password);
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         
         if (error) {
            toast.error(error.message || "Invalid email or password");
            setIsWorking(false);
            return;
         }
+
+        if (data.user) {
+          await seedDemoAccount(data.user.id, data.user.email || '');
+        }
         
         toast.success("Successfully authenticated");
         navigate('/dashboard');
       } else {
-        const city_tier = determineCityTier(pincode);
-        const payload = {
-          full_name: nameInput.trim(),
-          phone_number: phone,
-          platform_type: platformType,
-          city: city.trim(),
-          pincode: pincode,
-          area: zone.trim(),
-          weekly_earnings: Number(weeklyEarnings),
-          upi_id: upiId.trim(),
-          city_tier: computedCityTier || determineCityTier(pincode)
-        };
+        const { data: signUpData, error: signUpError } =
+          await supabase.auth.signUp({
+            email: email,
+            password: password,
+          });
 
-        const { error } = await signup(email, password, payload);
-        
-        if (error) {
-          toast.error(error.message);
+        if (signUpError || !signUpData.user) {
+          toast.error(signUpError?.message || 'Signup failed');
           setIsWorking(false);
           return;
         }
-        
-        toast.success("Registration complete! Welcome.");
+
+        const userId = signUpData.user.id;
+
+        const computeCityTier = (pin: string): string => {
+          const first = pin?.charAt(0) || '';
+          if (['1','4','5','6'].includes(first)) return 'Tier 1';
+          if (['2','3'].includes(first)) return 'Tier 2';
+          if (first === '7') return 'Tier 3';
+          return 'Tier 4 / Rural';
+        };
+
+        const cityTier = computeCityTier(pincode);
+
+        const profilePayload = {
+          id: userId,
+          full_name: nameInput.trim(),
+          email: email,
+          phone: phone,
+          platform_type: platformType,
+          city: city.trim(),
+          pincode: pincode,
+          zone: zone.trim(),
+          weekly_earnings: Number(weeklyEarnings) || 0,
+          upi_id: upiId.trim(),
+          city_tier: cityTier,
+          shield_score: 75,
+          role: 'user',
+          created_at: new Date().toISOString(),
+        };
+
+        console.log('[Register] Inserting profile:', profilePayload);
+
+        const { error: profileError } = await supabase
+          .from('profiles')
+          .insert(profilePayload);
+
+        if (profileError) {
+          console.error('[Register] Profile insert failed:', profileError);
+          toast.warning(
+            'Account created but profile save failed. ' +
+            'Please update your details in Settings. ' +
+            'Error: ' + profileError.message
+          );
+        } else {
+          console.log('[Register] Profile inserted successfully');
+          toast.success("Registration complete! Welcome.");
+        }
+
         navigate('/dashboard');
       }
     } catch (err: any) {
@@ -281,11 +324,15 @@ export default function PhoneInput() {
       setEmail(demoEmail);
       setPassword(demoPass);
       
-      const { error } = await login(demoEmail, demoPass);
+      const { data, error } = await supabase.auth.signInWithPassword({ email: demoEmail, password: demoPass });
       
       if (error) {
          toast.error("Demo account is currently unavailable");
          return;
+      }
+
+      if (data.user) {
+        await seedDemoAccount(data.user.id, data.user.email || '');
       }
       
       toast.success("Authenticating Demo Context.");

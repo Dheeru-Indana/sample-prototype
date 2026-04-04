@@ -5,6 +5,7 @@ import { Card } from '../../components/ui/card';
 import { ArrowLeft, Cloud, Wind, TrendingDown, CheckCircle2, AlertTriangle, Activity } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { useDcs } from '../../../hooks/useDcs';
 import { cn } from '../../components/ui/utils';
 // @ts-ignore
 import confetti from 'canvas-confetti';
@@ -14,9 +15,11 @@ import { GoogleMap, useJsApiLoader, Circle, Marker } from '@react-google-maps/ap
 
 export default function DisruptionLive() {
   const navigate = useNavigate();
-  const { disruptionState, setDisruptionState, userData } = useApp();
+  const { disruptionState, setDisruptionState, user, userData } = useApp();
   const [policiesScanned, setPoliciesScanned] = useState(0);
+  const { dcsOutput, loading: dcsLoading } = useDcs(userData?.city_tier || 'Tier 1', user?.id as any);
 
+  // @ts-ignore
   const rawKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
   const apiKey = (typeof rawKey === 'string' ? rawKey.trim() : '');
   const { isLoaded } = useJsApiLoader({
@@ -61,31 +64,39 @@ export default function DisruptionLive() {
   }, [isLoaded, userData?.area, userData?.city]);
 
   const getStatusColor = () => {
-    switch (disruptionState.status) {
-      case 'safe':
-        return 'bg-accent border-accent/30 text-accent-foreground shadow-[0_0_20px_rgba(34,197,94,0.3)]';
-      case 'risk':
-        return 'bg-warning border-warning/30 text-warning-foreground shadow-[0_0_20px_rgba(234,179,8,0.3)]';
-      case 'triggered':
-        return 'bg-destructive border-destructive/30 text-destructive-foreground shadow-[0_0_20px_rgba(239,68,68,0.3)]';
+    switch (dcsOutput?.riskColor) {
+      case 'green': return 'bg-accent border-accent/30 text-accent-foreground shadow-[0_0_20px_rgba(34,197,94,0.3)]';
+      case 'amber': return 'bg-warning border-warning/30 text-warning-foreground shadow-[0_0_20px_rgba(234,179,8,0.3)]';
+      case 'red': return 'bg-destructive border-destructive/30 text-destructive-foreground shadow-[0_0_20px_rgba(239,68,68,0.3)]';
+      default: return 'bg-accent border-accent/30 text-accent-foreground shadow-[0_0_20px_rgba(34,197,94,0.3)]';
     }
   };
 
   const getStatusBg = () => {
-    switch (disruptionState.status) {
-      case 'safe': return 'bg-accent/10';
-      case 'risk': return 'bg-warning/10';
-      case 'triggered': return 'bg-destructive/10';
+    switch (dcsOutput?.riskColor) {
+      case 'green': return 'bg-accent/10';
+      case 'amber': return 'bg-warning/10';
+      case 'red': return 'bg-destructive/10';
+      default: return 'bg-accent/10';
     }
   };
 
   const getStatusText = () => {
-    switch (disruptionState.status) {
-      case 'safe': return 'Stable Environment';
-      case 'risk': return 'DCS Anomaly Detected';
-      case 'triggered': return 'Trigger Mode Active';
+    switch (dcsOutput?.riskColor) {
+      case 'green': return 'Stable Environment';
+      case 'amber': return 'DCS Anomaly Detected';
+      case 'red': return 'Trigger Mode Active';
+      default: return 'Stable Environment';
     }
   };
+
+  const SIGNALS = [
+    { key: 'rainfall', label: 'Precipitation', icon: '🌧️', unit: '%', color: 'blue' },
+    { key: 'aqi', label: 'Air Quality Index', icon: '💨', unit: '', color: 'purple' },
+    { key: 'heat', label: 'Heat Stress', icon: '🌡️', unit: '%', color: 'orange' },
+    { key: 'orderDrop', label: 'Demand Volatility', icon: '📉', unit: '%', color: 'amber' },
+    { key: 'socialDisruption', label: 'Social Disruption', icon: '⚠️', unit: '%', color: 'red' },
+  ];
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -126,9 +137,9 @@ export default function DisruptionLive() {
                center={userLoc}
                radius={3000}
                options={{
-                 fillColor: disruptionState.status === 'safe' ? '#4ADE80' : disruptionState.status === 'risk' ? '#FDE047' : '#EF4444',
+                 fillColor: dcsOutput?.riskColor === 'green' ? '#4ADE80' : dcsOutput?.riskColor === 'amber' ? '#FDE047' : '#EF4444',
                  fillOpacity: 0.2,
-                 strokeColor: disruptionState.status === 'safe' ? '#4ADE80' : disruptionState.status === 'risk' ? '#FDE047' : '#EF4444',
+                 strokeColor: dcsOutput?.riskColor === 'green' ? '#4ADE80' : dcsOutput?.riskColor === 'amber' ? '#FDE047' : '#EF4444',
                  strokeOpacity: 0.8,
                  strokeWeight: 2,
                }}
@@ -181,7 +192,7 @@ export default function DisruptionLive() {
             <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
             <div className="relative z-10 flex flex-col items-center justify-center">
               <Activity className="w-5 h-5 mb-2 opacity-80 animate-pulse" />
-              <p className="text-sm font-semibold opacity-90 uppercase tracking-widest mb-1 leading-none">{disruptionState.status}</p>
+              <p className="text-sm font-semibold opacity-90 uppercase tracking-widest mb-1 leading-none">{dcsOutput?.riskLabel}</p>
               <p className="text-xl font-extrabold tracking-tight">{getStatusText()}</p>
             </div>
           </div>
@@ -204,63 +215,71 @@ export default function DisruptionLive() {
                    <h3 className="text-lg font-bold tracking-tight mb-1 text-foreground">Disruption Core</h3>
                    <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">DCS Aggregate</p>
                 </div>
-                <span className="text-4xl font-extrabold text-foreground tracking-tighter">
-                  {disruptionState.dcs}<span className="text-lg text-muted-foreground font-medium">/100</span>
+                <div className="text-right">
+                  <span className="text-5xl font-bold font-[JetBrains_Mono] text-foreground">
+                    {dcsOutput?.currentDcs ?? '--'}
+                  </span>
+                  <span className="text-muted-foreground text-lg">/100</span>
+                  
+                  <div className="mt-1">
+                    <span className={`text-sm font-semibold px-3 py-1 rounded-full inline-block ${dcsOutput?.riskColor === 'red' ? 'bg-red-500/20 text-red-500' : dcsOutput?.riskColor === 'amber' ? 'bg-amber-500/20 text-amber-500' : 'bg-green-500/20 text-green-500'}`}>
+                      {dcsOutput?.riskLabel || 'Loading...'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {dcsOutput?.explanation && (
+                <p className="text-xs text-muted-foreground mt-3 text-center max-w-sm mx-auto">
+                  {dcsOutput.explanation}
+                </p>
+              )}
+
+              <div className="mt-4 text-center pb-2 border-b border-border/30">
+                <span className="text-xs text-muted-foreground">Next window forecast:</span>
+                <span className="text-sm font-bold font-[JetBrains_Mono] text-foreground ml-1">{dcsOutput?.forecastDcs ?? '--'}/100</span>
+                <span className="text-xs text-muted-foreground ml-2">
+                  ({dcsOutput ? Math.round(dcsOutput.disruptionProbability * 100) : '--'}% disruption probability)
                 </span>
-              </div>
-
-              <div className="relative h-4 bg-muted border border-border rounded-full overflow-hidden shadow-inner">
-                <motion.div
-                  className={cn(
-                    'absolute inset-y-0 left-0 transition-colors',
-                    disruptionState.status === 'safe' && 'bg-accent shadow-[0_0_10px_currentColor]',
-                    disruptionState.status === 'risk' && 'bg-warning shadow-[0_0_10px_currentColor]',
-                    disruptionState.status === 'triggered' && 'bg-destructive shadow-[0_0_10px_currentColor]'
-                  )}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${disruptionState.dcs}%` }}
-                  transition={{ duration: 0.3, ease: "easeOut" }}
-                />
-              </div>
-
-              <div className="flex justify-between text-[11px] font-bold tracking-wider uppercase text-muted-foreground mt-2">
-                <span>0 — Safe</span>
-                <span>50 — Risk</span>
-                <span>80+ — Trigger</span>
               </div>
             </div>
           </Card>
         </motion.div>
 
         {/* Indicators */}
-        <motion.div variants={itemVariants} className="space-y-3 relative z-10">
+        <motion.div variants={itemVariants} className="space-y-3 relative z-10 bg-card rounded-[1.5rem] p-6 border border-border shadow-sm">
           <h3 className="font-bold tracking-tight text-lg mb-4 text-foreground">Telemetry Streams</h3>
 
-          <IndicatorCard
-            icon={<Cloud className="w-5 h-5" />}
-            label="Precipitation"
-            value={`${disruptionState.rainfall}mm/h`}
-            severity={disruptionState.rainfall > 50 ? 'high' : disruptionState.rainfall > 20 ? 'medium' : 'low'}
-          />
-
-          <IndicatorCard
-            icon={<Wind className="w-5 h-5" />}
-            label="Air Quality"
-            value={disruptionState.aqi.toString()}
-            severity={disruptionState.aqi > 300 ? 'high' : disruptionState.aqi > 200 ? 'medium' : 'low'}
-          />
-
-          <IndicatorCard
-            icon={<TrendingDown className="w-5 h-5" />}
-            label="Demand Volatility"
-            value={`${disruptionState.orderDrop}%`}
-            severity={disruptionState.orderDrop > 60 ? 'high' : disruptionState.orderDrop > 30 ? 'medium' : 'low'}
-          />
+          {SIGNALS.map(signal => (
+            <div key={signal.key} className="flex items-center justify-between py-3 border-b border-border/50 last:border-0">
+              <div className="flex items-center gap-3">
+                <span className="text-lg">{signal.icon}</span>
+                <span className="text-sm font-medium text-foreground">{signal.label}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {dcsLoading ? (
+                  <div className="w-8 h-4 bg-muted animate-pulse rounded" />
+                ) : (
+                  <>
+                    <div className="w-24 bg-muted rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="h-1.5 rounded-full bg-primary transition-all duration-1000"
+                        style={{ width: `${(dcsOutput?.signals as any)?.[signal.key] || 0}%` }}
+                      />
+                    </div>
+                    <span className="text-sm font-bold text-primary font-[JetBrains_Mono] w-12 text-right">
+                      {(dcsOutput?.signals as any)?.[signal.key] ?? '--'}{signal.unit}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
         </motion.div>
 
         {/* Status Messages / Pipeline */}
         <AnimatePresence mode="wait">
-          {disruptionState.status === 'safe' && (
+          {dcsOutput?.riskColor === 'green' && (
             <motion.div
               key="safe"
               initial={{ opacity: 0, y: 20 }}
@@ -283,7 +302,7 @@ export default function DisruptionLive() {
             </motion.div>
           )}
 
-          {disruptionState.status === 'risk' && (
+          {dcsOutput?.riskColor === 'amber' && (
             <motion.div
               key="risk"
               initial={{ opacity: 0, y: 20 }}
@@ -306,7 +325,7 @@ export default function DisruptionLive() {
             </motion.div>
           )}
 
-          {disruptionState.status === 'triggered' && (
+          {dcsOutput?.riskColor === 'red' && (
             <motion.div
               key="pipeline"
               initial={{ opacity: 0, y: 20 }}

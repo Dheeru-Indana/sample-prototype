@@ -39,32 +39,49 @@ interface PayoutRecord {
 export default function ClaimsHistory() {
   const navigate = useNavigate();
   const { user } = useApp();
-  const [payouts, setPayouts] = useState<PayoutRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [payouts, setPayouts] = useState<any[]>([]);
+  const [payoutsLoading, setPayoutsLoading] = useState(true);
 
   useEffect(() => {
-    async function fetchPayouts() {
-      if (!user) return;
-      try {
-        const { data, error } = await supabase
-          .from('payouts')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false });
-        
-        if (!error && data) {
-          setPayouts(data);
-        }
-      } catch (err) {
-        console.error('Failed to fetch payouts');
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchPayouts();
-  }, [user]);
+    if (!user?.id) return;
+    const load = async () => {
+      setPayoutsLoading(true);
+      const { data, error } = await supabase
+        .from('payouts')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false });
 
-  const totalAmount = payouts.reduce((sum, p) => sum + p.amount, 0);
+      console.log('[Payouts] Fetched:', data, 'Error:', error);
+
+      if (!error && data) setPayouts(data);
+      setPayoutsLoading(false);
+    }
+    load();
+  }, [user?.id]);
+
+  const [claims, setClaims] = useState<any[]>([]);
+  const [claimsLoading, setClaimsLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const load = async () => {
+      setClaimsLoading(true);
+      const { data, error } = await supabase
+        .from('claims')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false });
+
+      console.log('[Claims] Fetched:', data, 'Error:', error);
+
+      if (!error && data) setClaims(data);
+      setClaimsLoading(false);
+    }
+    load();
+  }, [user?.id]);
+
+  const totalAmount = payouts.reduce((sum, p) => sum + (p.amount || 0), 0);
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -110,8 +127,7 @@ export default function ClaimsHistory() {
                 </p>
                 
                 <div className="flex items-center gap-2 mt-4 inline-flex px-3 py-1 bg-accent/10 border border-accent/20 rounded-full text-xs font-bold text-accent tracking-wide relative z-10">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {payouts.length} Recorded Payouts
+                  {claims.length} Recorded Claims
                 </div>
              </div>
           </div>
@@ -127,32 +143,86 @@ export default function ClaimsHistory() {
           </Button>
         </motion.div>
 
-        {loading ? (
-          <div className="flex justify-center p-8">
-            <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
+        {payoutsLoading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="animate-pulse bg-slate-100 rounded-xl h-20" />
+            ))}
           </div>
+        ) : payouts.length === 0 ? (
+          <Card className="p-10 border border-border bg-card/80 backdrop-blur shadow-sm text-center rounded-[1.5rem]">
+            <div className="w-16 h-16 bg-muted border border-border rounded-full flex items-center justify-center mx-auto mb-4">
+              <FileText className="w-6 h-6 text-muted-foreground" />
+            </div>
+            <h3 className="font-bold tracking-tight text-lg mb-1">No Payout History Yet</h3>
+            <p className="text-sm text-muted-foreground font-medium max-w-[250px] mx-auto leading-relaxed">
+              No payouts history yet. Payouts appear automatically when a disruption event fires in your zone.
+            </p>
+          </Card>
         ) : (
-          <>
-            {payouts.length > 0 ? (
-              <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-4">
-                {payouts.map((payout) => (
-                  <motion.div key={payout.id} variants={itemVariants}>
-                    <PayoutCard payout={payout} />
-                  </motion.div>
-                ))}
-              </motion.div>
-            ) : (
-              <Card className="p-10 border border-border bg-card/80 backdrop-blur shadow-sm text-center rounded-[1.5rem]">
-                <div className="w-16 h-16 bg-muted border border-border rounded-full flex items-center justify-center mx-auto mb-4">
-                  <FileText className="w-6 h-6 text-muted-foreground" />
+          <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-4 mb-8">
+             {payouts.map((payout) => (
+                <PayoutCard key={payout.id} payout={payout} />
+             ))}
+          </motion.div>
+        )}
+
+        {/* Claims Table Section */}
+        <h3 className="font-bold tracking-tight text-lg mt-8 mb-4 px-2">Claim Processing Logs</h3>
+        
+        {claimsLoading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="animate-pulse bg-slate-100 rounded-xl h-20" />
+            ))}
+          </div>
+        ) : claims.length === 0 ? (
+          <Card className="p-10 border border-border bg-card/80 backdrop-blur shadow-sm text-center rounded-[1.5rem]">
+            <div className="w-16 h-16 bg-muted border border-border rounded-full flex items-center justify-center mx-auto mb-4">
+              <FileText className="w-6 h-6 text-muted-foreground" />
+            </div>
+            <h3 className="font-bold tracking-tight text-lg mb-1">No Claims History Yet</h3>
+            <p className="text-sm text-muted-foreground font-medium max-w-[250px] mx-auto leading-relaxed">
+              No claims history yet. Claims appear automatically when a disruption event fires in your zone.
+            </p>
+          </Card>
+        ) : (
+          <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-4">
+            {claims.map((claim) => (
+              <motion.div key={claim.id} variants={itemVariants}>
+                <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow">
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs font-semibold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
+                          {claim.trigger_type}
+                        </span>
+                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${claim.dcs_score >= 80 ? 'bg-red-100 text-red-700' : claim.dcs_score >= 70 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                          DCS: {claim.dcs_score}/100
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-2">
+                        Zone: {claim.zone} · {new Date(claim.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </p>
+                      {claim.fraud_score > 20 && (
+                        <p className="text-xs text-amber-500 mt-1 font-semibold">
+                          Fraud Score: {claim.fraud_score} — {claim.fraud_decision === 'pass' ? 'Cleared' : 'Under Review'}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-right ml-4">
+                      <p className="text-lg font-bold font-[JetBrains_Mono] text-slate-800">
+                        ₹{claim.amount?.toLocaleString('en-IN')}
+                      </p>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-bold mt-1 inline-block ${claim.status === 'paid' ? 'bg-green-100 text-green-700' : claim.status === 'processing' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-600'}`}>
+                        {claim.status === 'paid' ? 'Paid' : claim.status === 'processing' ? 'Processing' : 'Failed'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <h3 className="font-bold tracking-tight text-lg mb-1">No Payout History Yet</h3>
-                <p className="text-sm text-muted-foreground font-medium max-w-[250px] mx-auto leading-relaxed">
-                  No payout history yet. Payouts from approved disruption events will appear here.
-                </p>
-              </Card>
-            )}
-          </>
+              </motion.div>
+            ))}
+          </motion.div>
         )}
       </div>
     </div>

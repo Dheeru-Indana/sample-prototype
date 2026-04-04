@@ -1,8 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
-import { X, Send, Sparkles, Bot, Loader2 } from 'lucide-react';
+import { ShieldAlert, Bot, ChevronUp, RefreshCw, Send, Loader2, Sparkles, Plus, AlertCircle, Maximize2, Minimize2, X, Clock, HelpCircle, CheckCircle2 } from 'lucide-react';
 import { cn } from './ui/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../context/AppContext';
+import { supabase } from '../lib/supabaseClient';
+import { classifyIntent } from '../../services/chatbot/intentClassifier';
+import { INTENT_KNOWLEDGE } from '../../services/chatbot/intentKnowledge';
+import { buildChatContext } from '../../services/chatbot/contextBuilder';
+import { getFrequentTopics, saveInteraction } from '../../services/chatbot/chatbotLearning';
+import { useDcs } from '../../hooks/useDcs';
 
 export function AIAssistant() {
   const [isOpen, setIsOpen] = useState(false);
@@ -11,23 +17,93 @@ export function AIAssistant() {
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
-  const { userData, disruptionState, policies } = useApp();
-  
+  const { user } = useApp();
+  const [chatContext, setChatContext] = useState<any>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  const getDynamicQA = () => {
-    const cityName = userData?.city ? userData.city.charAt(0).toUpperCase() + userData.city.slice(1) : 'your current location';
-    const activePolicy = policies[policies.length - 1];
-    const mono = (val: any) => `<span style="font-family: 'JetBrains Mono', monospace; font-weight: bold; letter-spacing: -0.02em;">${val}</span>`;
-    
-    return [
-      { category: "policy", keywords: ['cancel', 'modify', 'policy', 'term', 'renewal', 'coverage'], a: `Your GigKavacham policy provides deterministic coverage. Currently, you are protected under the ${mono(userData?.selectedPlan?.toUpperCase() || 'STANDARD')} plan. You can modify basic details or cancel from the 'Policy Control' command center.` },
-      { category: "claims", keywords: ['payout', 'claim', 'settlement', 'money', 'receive', 'trigger'], a: `Payouts trigger when weather APIs report extreme conditions matching policy thresholds. There are zero manual human approvals. In ${cityName}, your active policy max payout is ₹${mono(activePolicy?.max_payout || 5000)}. If DCS reaches ${mono('80')}, the blockchain releases funds instantly.` },
-      { category: "pricing", keywords: ['premium', 'price', 'cost', 'pay', 'monthly', 'fee'], a: `Your premium is priced dynamically using your City Tier (${mono(userData?.city_tier || 3)}), Zone risk profile, and Safety Score. Because you operate in ${userData?.zone || 'a high-demand zone'}, we apply specific $+/- factors. You can view the exact breakdown of your premium on the Plan Selection page.` },
-      { category: "risk", keywords: ['dcs', 'risk', 'disruption', 'score', 'condition', 'aqi', 'rainfall'], a: `DCS stands for Disruption Condition Score. It's a real-time index (${mono('0-100')}). Right now, your local telemetry (${cityName}) indicates a DCS of ${mono(disruptionState.dcs + '/100')}. We are currently tracking ${mono(disruptionState.rainfall + 'mm/h')} of rainfall and an AQI index of ${mono(disruptionState.aqi)}. Your current status is evaluated as: <span class="font-bold text-primary">${disruptionState.status.toUpperCase()}</span>.` },
-      { category: "platform", keywords: ['legit', 'real', 'scam', 'company', 'gigkavacham', 'support', 'help', 'app'], a: "GigKavacham is a fully decentralized, real-time parametric insurance platform that uses Oracle API data and zero-touch claim processing to ensure instant, undeniable payouts directly to your UPI ID." }
-    ];
+  
+  const handleInitialContextStart = async () => {
+    if (!user) return;
+    const context = await buildChatContext(user.id);
+    setChatContext(context);
+    setMessages([
+      { role: 'assistant', text: `Hi ${context.fullName?.split(' ')[0] || 'there'}. I'm your AI coverage assistant. I see your ${context.planName || 'Shield'} status is currently tracking a DCS of ${context.currentDcs || 0}/100. How can I help you today?` }
+    ]);
   };
+
+  const TOPIC_TO_QUESTION: Record<string, string> = {
+    policy_coverage: 'What does my policy cover?',
+    policy_exclusions: 'What is not covered by my policy?',
+    policy_cancel: 'How do I cancel my policy?',
+    policy_switch: 'How do I switch to a different plan?',
+    premium_why: 'Why is my premium this amount?',
+    premium_reduce: 'How can I reduce my premium?',
+    payout_why: 'Why did I receive a payout?',
+    payout_when: 'When will I get paid?',
+    payout_failed: 'My payout failed — what do I do?',
+    dcs_what: 'What is the DCS score?',
+    dcs_high_risk: 'Why is my zone high risk?',
+    dcs_probability: 'What is the disruption probability?',
+    fraud_flagged: 'Why was my claim flagged?',
+    shield_score: 'What is my Shield Score?',
+    city_tier: 'What is my city tier?',
+    platform_how: 'How does GigKavacham work?',
+    platform_trigger: 'What triggers a payout?',
+  };
+
+  const DEFAULT_SUGGESTIONS = [
+    'What does my policy cover?',
+    'Why is my premium this amount?',
+    'What is DCS?',
+    'When will I get paid?',
+    'How do I switch plans?',
+    'What is my Shield Score?',
+  ];
+
+  const getSuggestedQuestions = (): string[] => {
+    const frequentTopics = getFrequentTopics();
+    const personalised = frequentTopics
+      .map(t => TOPIC_TO_QUESTION[t])
+      .filter(Boolean);
+
+    if (personalised.length >= 3) {
+      const extras = DEFAULT_SUGGESTIONS
+        .filter(q => !personalised.includes(q))
+        .slice(0, 2);
+      return [...personalised, ...extras].slice(0, 6);
+    }
+
+    return DEFAULT_SUGGESTIONS;
+  };
+
+  const suggestedQuestions = getSuggestedQuestions();
+
+  useEffect(() => {
+    if (user?.id) {
+      handleInitialContextStart();
+    }
+  }, [user]);
+
+  const { dcsOutput } = useDcs(chatContext?.cityTier || 'Tier 1', user?.id as any);
+
+  useEffect(() => {
+    if (dcsOutput) {
+      setChatContext((prev: any) => ({
+        ...prev,
+        currentDcs: dcsOutput.currentDcs,
+        riskLabel: dcsOutput.riskLabel,
+        disruptionProbability: dcsOutput.disruptionProbability,
+        forecastExplanation: dcsOutput.explanation,
+      }));
+    }
+  }, [dcsOutput]);
+
+  const CATEGORIES = [
+    { label: 'Policy', icon: '🛡️', query: 'What does my policy cover?' },
+    { label: 'Premium', icon: '💰', query: 'Why is my premium this amount?' },
+    { label: 'Payouts', icon: '📲', query: 'When will I get paid?' },
+    { label: 'DCS', icon: '📊', query: 'What is DCS?' },
+    { label: 'Help', icon: '❓', query: 'How does GigKavacham work?' },
+  ];
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -37,29 +113,26 @@ export function AIAssistant() {
     scrollToBottom();
   }, [messages, isTyping, isOpen]);
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     if (!text.trim()) return;
     
-    setMessages(prev => [...prev, { role: 'user', text }]);
+    setMessages(prev => [...prev, { role: 'user', text: text.trim() }]);
     setInput("");
     setIsTyping(true);
 
-    setTimeout(() => {
-      const lower = text.toLowerCase();
-      let response = "I primarily answer questions across 5 core categories: Policy, Claims, Pricing, Risk, and Platform Operations. Could you rephrase your question?";
-      
-      const dynamicQA = getDynamicQA();
+    await new Promise(r => setTimeout(r, 600));
 
-      for (const item of dynamicQA) {
-        if (item.keywords.some(kw => lower.includes(kw))) {
-          response = item.a;
-          break;
-        }
-      }
+    const matched = classifyIntent(text, INTENT_KNOWLEDGE);
 
-      setIsTyping(false);
-      setMessages(prev => [...prev, { role: 'assistant', text: response }]);
-    }, 1200);
+    let responseText = '';
+    if (matched) {
+      responseText = matched.response(chatContext);
+    } else {
+      responseText = `I can help with your policy, premium, payouts, claims, DCS risk, and account actions. Try asking: "Why is my premium this amount?", "What does my policy cover?", or "What triggered my last payout?"`;
+    }
+
+    setIsTyping(false);
+    setMessages(prev => [...prev, { role: 'assistant', text: responseText }]);
   };
 
   return (
@@ -106,6 +179,23 @@ export function AIAssistant() {
               </button>
             </div>
 
+            {/* Categories Bar */}
+            <div className="flex gap-2 px-4 py-2 border-b border-border overflow-x-auto no-scrollbar shrink-0 bg-background/30 backdrop-blur-md">
+              {CATEGORIES.map((cat, i) => (
+                <button
+                  key={i}
+                  onClick={() => {
+                    setInput(cat.query);
+                    handleSend(cat.query);
+                  }}
+                  className="flex items-center gap-1 text-xs bg-muted hover:bg-primary/10 hover:text-primary text-foreground border border-border rounded-full px-3 py-1.5 whitespace-nowrap transition-colors"
+                >
+                  <span>{cat.icon}</span>
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
             {/* Chat History (Scrollable) */}
             <div className="flex-1 p-5 overflow-y-auto flex flex-col gap-4 bg-gradient-to-b from-transparent to-background/50 custom-scrollbar">
               {messages.map((msg, idx) => (
@@ -148,21 +238,32 @@ export function AIAssistant() {
                   </div>
                 </motion.div>
               )}
+              {messages.length === 1 && (
+                <div className="p-4">
+                  {getFrequentTopics().length > 0 && (
+                    <p className="text-xs text-indigo-500 mb-1 font-medium">
+                      Based on your previous questions
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-400 mb-3">
+                    {getFrequentTopics().length > 0
+                      ? 'Suggested for you'
+                      : 'Suggested questions'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {suggestedQuestions.map((q, i) => (
+                      <button
+                        key={i}
+                        onClick={() => { setInput(q); handleSend(q); }}
+                        className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-full px-3 py-1.5 transition-colors text-left"
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div ref={messagesEndRef} />
-            </div>
-
-            {/* Suggested Prompts (Scrollable horizontal) */}
-            <div className="px-4 py-3 flex gap-2 overflow-x-auto no-scrollbar border-t border-border shrink-0 bg-background/50">
-              {getDynamicQA().map((q, i) => (
-                <button 
-                  key={i} 
-                  onClick={() => handleSend("Tell me about " + q.category)}
-                  disabled={isTyping}
-                  className="whitespace-nowrap px-3.5 py-1.5 bg-muted border border-border text-foreground rounded-full text-[11px] font-semibold hover:bg-muted/80 transition-all disabled:opacity-50 capitalize"
-                >
-                  {q.category}
-                </button>
-              ))}
             </div>
 
             {/* Input Form (Sticky Footer) */}

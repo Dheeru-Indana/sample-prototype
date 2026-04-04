@@ -14,25 +14,46 @@ import { supabase } from '../../lib/supabaseClient';
 
 export default function PolicyManagement() {
   const navigate = useNavigate();
-  const { user, userData, setUserData, policies, pausePolicy, resumePolicy, cancelPolicy, fetchPolicies } = useApp();
+  const { user, userData, setUserData, policies, activePolicy, refetchActivePolicy, pausePolicy, resumePolicy, cancelPolicy, fetchPolicies, refetchNotifications } = useApp();
   
-  const activePolicy = policies[policies.length - 1];
   const selectedPlan = PLANS.find((p) => p.id === activePolicy?.plan_id || p.id === userData?.selectedPlan);
-  const isPaused = activePolicy?.status === 'paused';
-  const isCancelled = activePolicy?.status === 'cancelled';
+  const isPaused = activePolicy?.status === 'PAUSED';
+  const isCancelled = activePolicy?.status === 'CANCELLED';
 
   // Modal States
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [planToChange, setPlanToChange] = useState<typeof PLANS[0] | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const handlePauseToggle = () => {
-    if (!activePolicy || isCancelled) return;
+  const handlePauseToggle = async () => {
+    if (!activePolicy || !user) return;
     if (isPaused) {
-      resumePolicy(activePolicy.id);
+      await supabase.from('policies').update({ status: 'ACTIVE' }).eq('id', activePolicy.id).eq('user_id', user.id);
+      await new Promise(r => setTimeout(r, 500));
+      await refetchActivePolicy();
+      await supabase.from('notifications').insert({
+        user_id: user.id,
+        type: 'policy_resumed',
+        title: '▶️ Policy Resumed',
+        message: `Your ${activePolicy.plan_name} is active again. You are now protected against disruption events.`,
+        read: false,
+        created_at: new Date().toISOString(),
+      });
+      if (typeof refetchNotifications === 'function') refetchNotifications();
       toast.success('Protection resumed');
     } else {
-      pausePolicy(activePolicy.id);
+      await supabase.from('policies').update({ status: 'PAUSED' }).eq('id', activePolicy.id).eq('user_id', user.id);
+      await new Promise(r => setTimeout(r, 500));
+      await refetchActivePolicy();
+      await supabase.from('notifications').insert({
+        user_id: user.id,
+        type: 'policy_paused',
+        title: '⏸️ Policy Paused',
+        message: `Your ${activePolicy.plan_name} has been paused. Disruption events will NOT trigger payouts while paused. Resume your policy to restore protection.`,
+        read: false,
+        created_at: new Date().toISOString(),
+      });
+      if (typeof refetchNotifications === 'function') refetchNotifications();
       toast.warning('Protection paused. No payouts will trigger.');
     }
   };
@@ -45,16 +66,29 @@ export default function PolicyManagement() {
           .from('policies')
           .update({
             plan_name: planToChange.name,
-            premium: planToChange.price,
-            coverage: planToChange.coverage,
+            weekly_premium: planToChange.weeklyPremium,
+            coverage_amount: planToChange.coverage,
+            weekly_payout_cap: planToChange.weeklyPayoutCap,
             status: 'ACTIVE'
           })
-          .eq('user_id', user.id);
+          .eq('user_id', user.id)
+          .eq('id', activePolicy.id);
 
         if (error) throw error;
 
+        await supabase.from('notifications').insert({
+          user_id: user.id,
+          type: 'policy_upgraded',
+          title: '⬆️ Plan Updated',
+          message: `Switched from ${activePolicy.plan_name} to ${planToChange.name}. New weekly premium: ₹${planToChange.weeklyPremium}. New coverage: ${planToChange.coverage.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })}. New weekly payout cap: ${planToChange.weeklyPayoutCap.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })}.`,
+          read: false,
+          created_at: new Date().toISOString(),
+        });
+        if (typeof refetchNotifications === 'function') refetchNotifications();
+
         setUserData({ ...userData, selectedPlan: planToChange.id });
-        await fetchPolicies();
+        await new Promise(r => setTimeout(r, 800));
+        await refetchActivePolicy();
         toast.success(`Plan changed to ${planToChange.name}`);
         setPlanToChange(null);
       } catch (err) {
@@ -67,13 +101,30 @@ export default function PolicyManagement() {
   };
 
   const handleConfirmCancel = async () => {
-    if (activePolicy) {
+    if (activePolicy && user) {
       setIsProcessing(true);
       try {
-        await cancelPolicy(activePolicy.id);
-        await fetchPolicies();
-        toast.success('Policy cancelled successfully');
-        setShowCancelModal(false);
+        const { error } = await supabase
+          .from('policies')
+          .update({ status: 'CANCELLED' })
+          .eq('id', activePolicy.id)
+          .eq('user_id', user.id);
+
+        if (!error) {
+          await supabase.from('notifications').insert({
+            user_id: user.id,
+            type: 'policy_cancelled',
+            title: '🛡️ Policy Cancelled',
+            message: `Your ${activePolicy.plan_name} has been cancelled. Weekly premium of ₹${activePolicy.weekly_premium} will no longer be charged. You are no longer protected against disruption events. Reactivate a plan anytime from Policy Management.`,
+            read: false,
+            created_at: new Date().toISOString(),
+          });
+          toast.warning(`${activePolicy.plan_name} cancelled. You are no longer protected.`);
+          if (typeof refetchNotifications === 'function') refetchNotifications();
+          await new Promise(r => setTimeout(r, 500));
+          await refetchActivePolicy();
+          setShowCancelModal(false);
+        }
       } catch (err) {
         toast.error('Failed to cancel policy');
         console.error(err);
@@ -154,7 +205,7 @@ export default function PolicyManagement() {
               <DetailRow
                 icon={<CreditCard className="w-5 h-5" />}
                 label="Weekly Premium"
-                value={`₹${activePolicy?.premium || selectedPlan?.price}`}
+                value={`₹${activePolicy?.premium || selectedPlan?.weeklyPremium}`}
               />
               <div className="h-px bg-border w-full" />
               <DetailRow
@@ -184,7 +235,7 @@ export default function PolicyManagement() {
             <h3 className="font-semibold text-foreground">Monitored Triggers</h3>
           </div>
           <div className="flex flex-wrap gap-2">
-            {selectedPlan?.triggers.map((trigger) => (
+            {selectedPlan?.features?.map((trigger: string) => (
               <div
                 key={trigger}
                 className="px-3 py-1.5 bg-primary/10 border border-primary/20 text-foreground rounded-xl text-sm font-medium"
@@ -259,7 +310,7 @@ export default function PolicyManagement() {
                 rainfall: 10, aqi: aqiRisk * 500, heatIndex: 4, floodRiskScore: floodRisk, trafficDensity: 0.6, orderDropRate: 5
               });
               const pricingResult = calculatePremium({
-                basePrice: plan.price, riskScore: riskResult.riskScore, floodRiskScore: floodRisk, aqiAvg: aqiRisk * 500, disruptionHistory: 'LOW'
+                basePrice: plan.weeklyPremium, riskScore: riskResult.riskScore, floodRiskScore: floodRisk, aqiAvg: aqiRisk * 500, disruptionHistory: 'LOW'
               });
 
               return (
@@ -270,7 +321,7 @@ export default function PolicyManagement() {
                   isSelected={userData?.selectedPlan === plan.id}
                   onSelect={() => {
                     if (userData?.selectedPlan !== plan.id) {
-                      setPlanToChange({ ...plan, price: pricingResult.premium }); // pass modified price to modal
+                      setPlanToChange({ ...plan, weeklyPremium: pricingResult.premium }); // pass modified price to modal
                     }
                   }}
                 />
@@ -323,7 +374,7 @@ export default function PolicyManagement() {
               <div className="bg-muted/40 rounded-xl p-4 border border-border mb-6 space-y-3">
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-muted-foreground">New Premium</span>
-                  <span className="font-bold text-foreground">₹{planToChange.price}/week</span>
+                  <span className="font-bold text-foreground">₹{planToChange.weeklyPremium}/week</span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-muted-foreground">New Coverage</span>

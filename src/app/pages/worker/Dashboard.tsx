@@ -5,17 +5,21 @@ import { Card } from '../../components/ui/card';
 import { Bell, Shield, Activity, FileText, Settings, Eye, TrendingUp, Sparkles, LogOut, X, Wallet, Building, MapPin, Monitor } from 'lucide-react';
 import { motion, animate, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
+import { useDcs } from '../../../hooks/useDcs';
 import { PLANS } from '../../../constants/plans';
 import { supabase } from '../../lib/supabaseClient';
+import { getRecommendedPlan } from '../../../services/pricing/planRecommender';
 import { cn } from '../../components/ui/utils';
 
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { userData, setUserData, disruptionState, toggleDisruptionDemo, policies, logout, user, notifications } = useApp();
+  const { userData, setUserData, disruptionState, toggleDisruptionDemo, policies, logout, user, notifications, refetchNotifications, unreadCount, activePolicy, refetchActivePolicy } = useApp();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [dashboardPayouts, setDashboardPayouts] = useState<any[]>([]);
   const [showPlanModal, setShowPlanModal] = useState(false);
+  
+  const { dcsOutput } = useDcs(userData?.city_tier || 'Tier 1', user?.id);
   const [policyChecked, setPolicyChecked] = useState(false);
   const [modalSelectedPlan, setModalSelectedPlan] = useState<any>(null);
   const [activating, setActivating] = useState(false);
@@ -25,21 +29,19 @@ export default function Dashboard() {
     if (!user || policyChecked) return;
 
     const checkPolicy = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('policies')
-          .select('id, status')
-          .eq('user_id', user.id)
-          .eq('status', 'ACTIVE')
-          .maybeSingle();
+      const { data } = await supabase
+        .from('policies')
+        .select('id, status, plan_name')
+        .eq('user_id', user.id)
+        .eq('status', 'ACTIVE')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
-        setPolicyChecked(true);
+      setPolicyChecked(true);
 
-        if (!data && !error) {
-          setShowPlanModal(true);
-        }
-      } catch (err) {
-        setPolicyChecked(true);
+      if (!data) {
+        setShowPlanModal(true);
       }
     };
     checkPolicy();
@@ -65,6 +67,8 @@ export default function Dashboard() {
         .select('id')
         .eq('user_id', user.id)
         .eq('status', 'ACTIVE')
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (existing) {
@@ -76,15 +80,28 @@ export default function Dashboard() {
       const { error } = await supabase.from('policies').insert({
         user_id: user.id,
         plan_name: modalSelectedPlan.name,
-        premium: modalSelectedPlan.price,
-        coverage: modalSelectedPlan.coverage,
+        weekly_premium: modalSelectedPlan.weeklyPremium,
+        coverage_amount: modalSelectedPlan.coverage,
+        weekly_payout_cap: modalSelectedPlan.weeklyPayoutCap,
         status: 'ACTIVE'
       });
 
       if (error) throw error;
 
-      setPolicyChecked(true);
+      await supabase.from('notifications').insert({
+        user_id: user.id,
+        type: 'policy_active',
+        title: '🛡️ Shield Activated',
+        message: `Your ${modalSelectedPlan.name} is now active. Weekly premium: ₹${modalSelectedPlan.weeklyPremium}. Coverage up to: ₹${modalSelectedPlan.coverage.toLocaleString('en-IN')}. Weekly payout cap: ₹${modalSelectedPlan.weeklyPayoutCap.toLocaleString('en-IN')}. Payouts go to: ${userData?.upi_id || 'your UPI'}.`,
+        read: false,
+        created_at: new Date().toISOString(),
+      });
+      if (typeof refetchNotifications === 'function') refetchNotifications();
+
+      await new Promise(r => setTimeout(r, 800));
+      await refetchActivePolicy();
       setShowPlanModal(false);
+      setPolicyChecked(true);
       setToast({
         show: true,
         message: `${modalSelectedPlan.name} activated successfully. You are now protected.`,
@@ -109,21 +126,51 @@ export default function Dashboard() {
     }
   }, [toast.show]);
 
+  const [payoutsLoading, setPayoutsLoading] = useState(true);
+
   useEffect(() => {
-    async function fetchDashboardPayouts() {
-      if (!user) return;
-      const { data } = await supabase
+    if (!user?.id) return;
+    const fetchPayouts = async () => {
+      setPayoutsLoading(true);
+      const { data, error } = await supabase
         .from('payouts')
         .select('*')
         .eq('user_id', user.id)
-        .eq('status', 'Credited')
         .order('created_at', { ascending: false });
-      if (data) setDashboardPayouts(data);
+      if (!error && data) setDashboardPayouts(data);
+      setPayoutsLoading(false);
     }
-    fetchDashboardPayouts();
-  }, [user]);
+    fetchPayouts();
+  }, [user?.id]);
 
-  const activePolicy = policies.find(p => p.status === 'active') || (policies.length > 0 ? policies[0] : null);
+  const [metrics, setMetrics] = useState({
+    totalPayoutAmount: 0,
+    totalPayoutCount: 0,
+    activePolicy: null as any,
+  });
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const fetchMetrics = async () => {
+      const [payoutsRes, policyRes] = await Promise.all([
+        supabase.from('payouts').select('amount, status').eq('user_id', user.id),
+        supabase.from('policies').select('*').eq('user_id', user.id).eq('status', 'ACTIVE').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      ]);
+
+      const allPayouts = payoutsRes.data || [];
+      const creditedPayouts = allPayouts.filter(p => p.status === 'credited');
+      const totalPayoutAmount = creditedPayouts.reduce((sum, p) => sum + (p.amount || 0), 0);
+      const totalPayoutCount = creditedPayouts.length;
+
+      setMetrics({
+        totalPayoutAmount,
+        totalPayoutCount,
+        activePolicy: policyRes.data || null,
+      });
+    };
+    fetchMetrics();
+  }, [user?.id]);
+
   const selectedPlan = PLANS.find((p) => p.id === activePolicy?.plan_id || p.id === userData?.selectedPlan);
   const totalPayouts = dashboardPayouts.reduce((sum, claim) => sum + claim.amount, 0);
 
@@ -131,25 +178,28 @@ export default function Dashboard() {
     ? Math.max(0, Math.ceil((new Date(activePolicy.end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
     : 0;
 
+  const recommendation = getRecommendedPlan(
+    dcsOutput || { currentDcs: 30, disruptionProbability: 0, timeToPeakDisruption: 0, riskColor: 'green' } as any,
+    userData?.city_tier || 'Tier 1',
+    userData?.shield_score || 75
+  );
+  const recommendedPlanId = recommendation.recommendedPlan.id;
+
   const getStatusColor = () => {
-    switch (disruptionState.status) {
-      case 'safe':
-        return 'text-accent';
-      case 'risk':
-        return 'text-warning';
-      case 'triggered':
-        return 'text-destructive';
+    switch (dcsOutput?.riskColor) {
+      case 'amber': return 'text-warning';
+      case 'red': return 'text-destructive';
+      case 'green':
+      default: return 'text-accent';
     }
   };
 
   const getStatusLabel = () => {
-    switch (disruptionState.status) {
-      case 'safe':
-        return 'All Clear';
-      case 'risk':
-        return 'Risk Alert';
-      case 'triggered':
-        return 'Payout Triggered';
+    switch (dcsOutput?.riskColor) {
+      case 'amber': return 'Risk Alert';
+      case 'red': return 'Payout Triggered';
+      case 'green':
+      default: return 'All Clear';
     }
   };
 
@@ -217,10 +267,14 @@ export default function Dashboard() {
                variant="ghost"
                size="icon"
                onClick={() => navigate('/notifications')}
-               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0"
+               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0 relative"
              >
                <Bell className="w-5 h-5" />
-               {notifications.length > 0 && <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-destructive rounded-full border border-card" />}
+               {unreadCount > 0 && (
+                 <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-4 h-4 flex items-center justify-center font-bold font-[JetBrains_Mono]">
+                   {unreadCount > 9 ? '9+' : unreadCount}
+                 </span>
+               )}
              </Button>
              <Button
                variant="ghost"
@@ -250,40 +304,65 @@ export default function Dashboard() {
         </div>
 
         {/* Top Plan Banner */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="relative z-10">
-          <div className="relative group perspective-1000">
-             <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-accent rounded-3xl blur opacity-20 group-hover:opacity-40 transition duration-500" />
-             <div className="relative bg-card rounded-[1.5rem] p-6 border border-border shadow-xl overflow-hidden">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-primary/10 rounded-full blur-[80px] -translate-y-1/2 translate-x-1/3 pointer-events-none" />
-                
-                <div className="flex items-start justify-between relative z-10 mb-6">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-primary/10 rounded-[14px] flex items-center justify-center border border-primary/20 backdrop-blur-md shadow-inner">
-                      <Shield className="w-6 h-6 text-primary" />
-                    </div>
-                    <div>
-                      <p className="text-[13px] font-semibold text-muted-foreground tracking-wider uppercase mb-0.5">Active Shield</p>
-                      <p className="font-bold text-xl text-foreground tracking-tight">{selectedPlan?.name}</p>
-                    </div>
-                  </div>
-                  <div className="px-3 py-1 bg-accent/10 border border-accent/20 rounded-full text-xs font-bold text-accent tracking-wide shadow-sm shadow-accent/10">
-                    {activePolicy?.status === 'active' ? 'ACTIVE' : activePolicy?.status === 'paused' ? 'PAUSED' : 'PENDING'}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border relative z-10">
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground tracking-wider uppercase mb-1">Max Payout</p>
-                    <p className="font-mono text-2xl font-bold text-foreground tracking-tight">₹{(activePolicy?.coverage || selectedPlan?.coverage || 0).toLocaleString('en-IN')}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground tracking-wider uppercase mb-1">Auto-Renews</p>
-                    <p className="font-mono text-xl font-semibold text-foreground/90 tracking-tight mt-1">{daysToRenewal} Days</p>
-                  </div>
-                </div>
-             </div>
+        {activePolicy && activePolicy.status !== 'CANCELLED' ? (
+          <div className={cn("border rounded-xl p-4", activePolicy.status === 'PAUSED' ? 'bg-amber-50 border-amber-200' : 'bg-green-50 border-green-200')}>
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="font-bold text-slate-800 text-sm">
+                {activePolicy.plan_name}
+              </h3>
+              <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full", activePolicy.status === 'PAUSED' ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700')}>
+                {activePolicy.status || 'ACTIVE'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <p className="text-slate-400">Weekly Premium</p>
+                <p className="font-bold font-[JetBrains_Mono] text-indigo-600">
+                  ₹{activePolicy.weekly_premium}/week
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-400">Coverage</p>
+                <p className="font-bold font-[JetBrains_Mono] text-slate-700">
+                  ₹{activePolicy.coverage_amount?.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-400">Weekly Payout Cap</p>
+                <p className="font-bold font-[JetBrains_Mono] text-slate-700">
+                  ₹{activePolicy.weekly_payout_cap?.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-400">Active Since</p>
+                <p className="font-medium text-slate-600">
+                  {new Date(activePolicy.start_date || new Date()).toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric'
+                  })}
+                </p>
+              </div>
+            </div>
           </div>
-        </motion.div>
+        ) : (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-center">
+            <p className="text-amber-700 font-semibold text-sm">
+              ⚠️ No Active Policy
+            </p>
+            <p className="text-amber-600 text-xs mt-1">
+              You are not protected. Choose a plan to activate your GigKavacham shield.
+            </p>
+            <button
+              onClick={() => {
+                // Navigate or open modal here. Let's redirect to policy management.
+                navigate('/policy-management');
+              }}
+              className="mt-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors">
+              Choose a Plan
+            </button>
+          </div>
+        )}
       </div>
 
       <motion.div 
@@ -293,64 +372,44 @@ export default function Dashboard() {
         className="px-6 space-y-6 relative z-10"
       >
         {/* Horizontal Metrics Strip */}
-        <motion.div variants={itemVariants} className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <motion.div variants={itemVariants} className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Total earned */}
           <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
-             <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center">
-                   <TrendingUp className="w-4 h-4 text-accent" />
-                </div>
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Protected</span>
-             </div>
-             <div className="text-xl font-bold font-mono tracking-tight text-foreground flex items-baseline">
-                <span className="text-lg mr-1 text-muted-foreground">₹</span>
-                <CountUp to={totalPayouts} />
-             </div>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Total Earned</p>
+            <p className="text-xl font-bold font-[JetBrains_Mono] text-green-600">
+              ₹{metrics.totalPayoutAmount.toLocaleString('en-IN')}
+            </p>
+            <p className="text-[10px] text-muted-foreground mt-0.5 font-medium">
+              {metrics.totalPayoutCount} payouts
+            </p>
           </Card>
-          <Card className="bg-card/60 backdrop-blur-xl border-white/5 p-4 rounded-[1.25rem] hover:bg-card/80 transition-colors shadow-sm">
-             <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                   <Shield className="w-4 h-4 text-primary" />
-                </div>
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Settled</span>
-             </div>
-             <div className="text-xl font-bold font-mono tracking-tight text-foreground">
-                <CountUp to={dashboardPayouts.length} />
-             </div>
+
+          {/* Active plan */}
+          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Active Plan</p>
+            <p className="text-sm font-bold text-foreground">
+              {metrics.activePolicy?.plan_name || 'None'}
+            </p>
+            <p className="text-xs font-[JetBrains_Mono] text-primary mt-0.5 font-bold">
+              {metrics.activePolicy ? `₹${metrics.activePolicy.weekly_premium}/week` : 'Choose a plan'}
+            </p>
           </Card>
-          <Card className="bg-card/60 backdrop-blur-xl border-white/5 p-4 rounded-[1.25rem] hover:bg-card/80 transition-colors shadow-sm">
-             <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center">
-                   <Wallet className="w-4 h-4 text-indigo-500" />
-                </div>
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Weekly Earn</span>
-             </div>
-             <div className="text-xl font-bold font-mono tracking-tight text-foreground flex items-baseline">
-                <span className="text-lg mr-1 text-muted-foreground">₹</span>
-                {userData?.weekly_earnings || 0}
-                <span className="text-xs text-muted-foreground ml-1">/week</span>
-             </div>
+
+          {/* Coverage */}
+          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Coverage</p>
+            <p className="text-xl font-bold font-[JetBrains_Mono] text-foreground">
+              {metrics.activePolicy ? `₹${metrics.activePolicy.coverage_amount?.toLocaleString('en-IN')}` : '₹0'}
+            </p>
           </Card>
-          <Card className="bg-card/60 backdrop-blur-xl border-white/5 p-4 rounded-[1.25rem] hover:bg-card/80 transition-colors shadow-sm">
-             <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 rounded-lg bg-orange-500/10 flex items-center justify-center">
-                   <Building className="w-4 h-4 text-orange-500" />
-                </div>
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">City Tier</span>
-             </div>
-             <div className="text-lg font-bold tracking-tight text-foreground">
-                {userData?.city_tier || 'Unknown'}
-             </div>
-          </Card>
-          <Card className="bg-card/60 backdrop-blur-xl border-white/5 p-4 rounded-[1.25rem] hover:bg-card/80 transition-colors shadow-sm">
-             <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 rounded-lg bg-pink-500/10 flex items-center justify-center">
-                   <MapPin className="w-4 h-4 text-pink-500" />
-                </div>
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Area</span>
-             </div>
-             <div className="text-lg font-bold tracking-tight text-foreground truncate">
-                {userData?.area || 'Not set'}
-             </div>
+
+          {/* Shield Score */}
+          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Shield Score</p>
+            <p className="text-xl font-bold font-[JetBrains_Mono] text-indigo-500">
+              {userData?.shield_score || 75}
+            </p>
+            <p className="text-[10px] text-muted-foreground mt-0.5 font-medium">out of 100</p>
           </Card>
         </motion.div>
 
@@ -380,12 +439,12 @@ export default function Dashboard() {
                   <defs>
                     <linearGradient id="dcsGradient" x1="0%" y1="0%" x2="100%" y2="0%">
                       <stop offset="0%" stopColor={
-                        disruptionState.status === 'safe' ? 'hsl(var(--accent))' :
-                        disruptionState.status === 'risk' ? 'hsl(var(--warning))' : 'hsl(var(--destructive))'
+                        dcsOutput?.riskColor === 'green' ? 'hsl(var(--accent))' :
+                        dcsOutput?.riskColor === 'amber' ? 'hsl(var(--warning))' : 'hsl(var(--destructive))'
                       } />
                       <stop offset="100%" stopColor={
-                        disruptionState.status === 'safe' ? '#4ADE80' :
-                        disruptionState.status === 'risk' ? '#FDE047' : '#FCA5A5'
+                        dcsOutput?.riskColor === 'green' ? '#4ADE80' :
+                        dcsOutput?.riskColor === 'amber' ? '#FDE047' : '#FCA5A5'
                       } />
                     </linearGradient>
                     <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
@@ -412,24 +471,31 @@ export default function Dashboard() {
                     filter="url(#glow)"
                     strokeDasharray={452.39} /* 2 * PI * 72 */
                     initial={{ strokeDashoffset: 452.39 }}
-                    animate={{ strokeDashoffset: 452.39 - (disruptionState.dcs / 100) * 452.39 }}
+                    animate={{ strokeDashoffset: 452.39 - ((dcsOutput?.currentDcs ?? 35) / 100) * 452.39 }}
                     transition={{ duration: 0.5, ease: 'backOut' }}
                   />
                 </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <div className="absolute inset-0 flex flex-col items-center justify-center -mt-2">
                   <span className={cn('text-5xl font-extrabold tracking-tighter drop-shadow-sm', getStatusColor())}>
-                    <CountUp to={disruptionState.dcs} duration={0.5} />
+                    <CountUp to={dcsOutput?.currentDcs ?? 35} duration={0.5} />
                   </span>
                   <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mt-1">DCS Index</span>
+                </div>
+                
+                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs text-slate-500 text-center w-full">
+                  Next window forecast:
+                  <span className="font-semibold font-[JetBrains_Mono] text-slate-700 ml-1">
+                    {dcsOutput?.forecastDcs ?? '--'}/100
+                  </span>
                 </div>
               </div>
 
               {/* Status Indicator & AI Insight inside Card */}
-              <div className="flex-1 space-y-4 w-full">
+              <div className="flex-1 space-y-4 w-full mt-4 md:mt-0">
                 <div className="flex items-center justify-between p-4 bg-muted/40 rounded-2xl border border-border backdrop-blur-sm">
                   <div className="flex items-center gap-3 flex-1">
                     <div className={cn("w-2.5 h-2.5 rounded-full animate-pulse shadow-[0_0_10px_currentColor]", getStatusBgColor())} />
-                    <span className="font-bold tracking-wide text-foreground">{getStatusLabel()}</span>
+                    <span className="font-bold tracking-wide text-foreground uppercase">{dcsOutput?.riskLabel || 'Loading...'}</span>
                   </div>
                   <Button
                     variant="ghost"
@@ -441,14 +507,24 @@ export default function Dashboard() {
                   </Button>
                 </div>
 
-                <div className="p-4 bg-primary/5 rounded-2xl border border-primary/20 shadow-inner flex items-start gap-4">
-                   <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-0.5 border border-primary/20">
-                     <Sparkles className="w-4 h-4 text-primary" />
-                   </div>
-                   <p className="text-[13px] leading-relaxed text-muted-foreground tracking-wide font-medium">
-                     <span className="text-primary block font-semibold mb-1">Kavach-AI Insight</span>
-                     {disruptionState.insight || "Retrieving local zone telemetry predictions..."}
-                   </p>
+                <div className={cn("mt-3 rounded-lg p-3 text-xs", 
+                  dcsOutput?.riskColor === 'red' ? 'bg-red-500/10 border border-red-500/20 text-red-500' :
+                  dcsOutput?.riskColor === 'amber' ? 'bg-amber-500/10 border border-amber-500/20 text-amber-500' :
+                  'bg-green-500/10 border border-green-500/20 text-green-500'
+                )}>
+                  {dcsOutput?.explanation || "Retrieving local zone telemetry predictions..."}
+                </div>
+
+                <div className="mt-2 text-xs text-muted-foreground flex items-center justify-between">
+                  <div>
+                    Disruption probability (12h):
+                    <span className="font-bold font-[JetBrains_Mono] ml-1 text-foreground">
+                      {dcsOutput ? Math.round(dcsOutput.disruptionProbability * 100) + '%' : '--'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground/60">
+                    Updated {new Date().toLocaleTimeString()}
+                  </div>
                 </div>
               </div>
             </div>
@@ -572,7 +648,9 @@ export default function Dashboard() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-              {PLANS.map((plan) => (
+              {PLANS.map((plan) => {
+                const isRecommended = plan.id === recommendedPlanId;
+                return (
                 <div
                   key={plan.id}
                   onClick={() => setModalSelectedPlan(plan)}
@@ -582,9 +660,9 @@ export default function Dashboard() {
                       : 'border-slate-200 hover:border-indigo-300 bg-white'
                   }`}
                 >
-                  {plan.recommended && (
+                  {isRecommended && (
                     <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-xs font-semibold px-3 py-1 rounded-full whitespace-nowrap">
-                      Recommended
+                      Recommended for Your Risk Profile
                     </div>
                   )}
 
@@ -592,9 +670,9 @@ export default function Dashboard() {
 
                   <div className="flex items-baseline gap-1 mb-3">
                     <span className="text-2xl font-bold text-indigo-600 font-[JetBrains_Mono]">
-                      ₹{plan.price}
+                      ₹{plan.weeklyPremium}
                     </span>
-                    <span className="text-slate-400 text-sm">/week</span>
+                    <span className="text-slate-400 text-sm">/week<br/>(₹{plan.dailyPremium}/day)</span>
                   </div>
 
                   <div className="text-xs text-slate-500 mb-3">
@@ -607,32 +685,38 @@ export default function Dashboard() {
                   <div className="text-xs text-slate-400 mb-4">
                     Weekly payout cap:{' '}
                     <span className="font-medium text-slate-600 font-[JetBrains_Mono]">
-                      ₹{plan.maxPayout.toLocaleString('en-IN')}
+                      ₹{plan.weeklyPayoutCap.toLocaleString('en-IN')}
                     </span>
                   </div>
 
                   <ul className="space-y-1.5">
-                    {plan.triggers.map((feature, i) => (
+                    {plan.features.map((feature, i) => (
                       <li key={i} className="flex items-start gap-2 text-xs text-slate-600">
                         <span className="text-green-500 mt-0.5">✓</span>
-                        {feature} Protection
+                        {feature}
                       </li>
                     ))}
                   </ul>
 
                   <div className="mt-4 text-xs text-slate-400 italic">
-                    {plan.description}
+                    Best for: {plan.idealFor}
                   </div>
                 </div>
-              ))}
+              )})}
             </div>
 
             {modalSelectedPlan && (
               <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 mb-6">
                 <p className="text-sm text-indigo-800 font-medium">
-                  You selected <span className="font-bold">{modalSelectedPlan.name}</span> — ₹{modalSelectedPlan.price}/week
+                  You selected <span className="font-bold">{modalSelectedPlan.name}</span> — ₹{modalSelectedPlan.weeklyPremium}/week
                 </p>
-                <p className="text-xs text-indigo-500 mt-1">
+                {modalSelectedPlan.id === recommendedPlanId && (
+                  <p className="text-xs text-indigo-600 mt-1.5 font-medium flex items-center gap-1">
+                    <Shield className="w-3.5 h-3.5" />
+                    Intelligently recommended based on your current zone risk exposure and profile
+                  </p>
+                )}
+                <p className="text-xs text-indigo-500 mt-2 border-t border-indigo-200/50 pt-2">
                   Payout UPI: {userData?.upi_id || 'Not set — update in settings'}
                 </p>
               </div>
@@ -650,7 +734,7 @@ export default function Dashboard() {
                 </>
               ) : (
                 <>
-                  🛡️ Activate {modalSelectedPlan?.name || 'Plan'} — ₹{modalSelectedPlan?.price || ''}/week
+                  🛡️ Activate {modalSelectedPlan?.name || 'Plan'} — ₹{modalSelectedPlan?.weeklyPremium}/week (₹{((modalSelectedPlan?.weeklyPremium || 0) / 7).toFixed(1)}/day)
                 </>
               )}
             </button>
