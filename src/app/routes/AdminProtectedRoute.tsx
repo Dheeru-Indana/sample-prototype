@@ -5,9 +5,11 @@ import { useApp } from '../context/AppContext';
 export default function AdminProtectedRoute({ children }: { children: ReactNode }) {
   const { user, userData: profile, loading } = useApp();
   
-  if (loading) return (
-    <div className="flex items-center justify-center min-h-screen bg-slate-900">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500" />
+  // Wait until either loading is true OR user is present but profile hasn't loaded yet
+  if (loading || (user && !profile)) return (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-background">
+      <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-container/20 border-t-primary-fixed mb-4" />
+      <p className="text-on-surface-variant text-sm font-mono tracking-widest uppercase animate-pulse">Evaluating Clearances</p>
     </div>
   );
   

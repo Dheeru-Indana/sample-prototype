@@ -1,8 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Button } from '../../components/ui/button';
-import { Card } from '../../components/ui/card';
-import { Bell, Shield, Activity, FileText, Settings, Eye, TrendingUp, Sparkles, LogOut, X, Wallet, Building, MapPin, Monitor } from 'lucide-react';
+import { useEffect, useState, useMemo } from 'react';
+import { useNavigate, useLocation } from 'react-router';
 import { motion, animate, AnimatePresence } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { useDcs } from '../../../hooks/useDcs';
@@ -10,24 +7,104 @@ import { PLANS } from '../../../constants/plans';
 import { supabase } from '../../lib/supabaseClient';
 import { getRecommendedPlan } from '../../../services/pricing/planRecommender';
 import { cn } from '../../components/ui/utils';
-
+import { NotificationsDropdown } from '../../components/navigation/NotificationsDropdown';
+import { LineChart, Line, ResponsiveContainer } from 'recharts';
+import { PayoutPipeline } from '../../components/payout/PayoutPipeline';
+import type { PayoutResult } from '../../../services/payout/payoutSimulator';
+import { checkMlStatus, getPremiumPrediction } from '../../../services/ml/mlApiService';
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { userData, setUserData, disruptionState, toggleDisruptionDemo, policies, logout, user, notifications, refetchNotifications, unreadCount, activePolicy, refetchActivePolicy } = useApp();
+  const { userData, disruptionState, policies, user, notifications, refetchNotifications, activePolicy, refetchActivePolicy } = useApp();
+
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [dashboardPayouts, setDashboardPayouts] = useState<any[]>([]);
   const [showPlanModal, setShowPlanModal] = useState(false);
-  
-  const { dcsOutput } = useDcs(userData?.city_tier || 'Tier 1', user?.id);
+
+  const { dcsOutput, refresh: refreshDcs } = useDcs(userData?.city_tier || 'Tier 1', user?.id);
   const [policyChecked, setPolicyChecked] = useState(false);
   const [modalSelectedPlan, setModalSelectedPlan] = useState<any>(null);
   const [activating, setActivating] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: '' });
 
+  // DCS History for sparkline
+  const [dcsHistory, setDcsHistory] = useState<{ value: number }[]>([]);
+
+  const [mlOnline, setMlOnline] = useState(false);
+  const [mlPremium, setMlPremium] = useState<any>(null);
+
+  useEffect(() => {
+    checkMlStatus().then(online => {
+      setMlOnline(online);
+      console.log('[ML] Status:', online ? 'ONLINE' : 'OFFLINE');
+    });
+  }, []);
+
+  useEffect(() => {
+    if (mlOnline) {
+      const fetchPremium = async () => {
+        try {
+          const month = new Date().getMonth() + 1;
+          const premium = await getPremiumPrediction(
+            userData,
+            userData?.city_tier || 'Tier 1',
+            month,
+            dcsOutput
+          );
+          if (premium) {
+            setMlPremium(premium);
+            console.log('[ML] Premium:', premium);
+          }
+        } catch (e) {}
+      };
+      fetchPremium();
+    }
+  }, [mlOnline, userData, dcsOutput]);
+
+  useEffect(() => {
+    if (dcsOutput) {
+      setDcsHistory(prev => {
+        const next = [...prev, { value: dcsOutput.currentDcs }];
+        return next.length > 5 ? next.slice(-5) : next;
+      });
+    }
+  }, [dcsOutput?.currentDcs]);
+
+  // Live payout pipeline (real-time channel)
+  const [livePayout, setLivePayout] = useState<PayoutResult | null>(null);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    // Listen for new payouts via real-time
+    const channel = supabase.channel('worker_live_payout')
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'payouts',
+        filter: `user_id=eq.${user.id}`,
+      }, (payload) => {
+        const newPayout = payload.new as any;
+        setLivePayout({
+          payoutId: newPayout.transaction_id || 'GK-LIVE',
+          status: newPayout.status === 'credited' ? 'credited' : 'processing',
+          amount: newPayout.amount,
+          upiId: userData?.upi_id || 'worker@upi',
+          gateway: 'UPI / NPCI',
+          transactionId: newPayout.transaction_id || '',
+          settlementTimeSeconds: 4,
+          timestamp: newPayout.created_at,
+          message: newPayout.reason || 'Payout processed',
+        });
+        // Clear after 15 seconds
+        setTimeout(() => setLivePayout(null), 15000);
+      })
+      .subscribe();
+
+    return () => { channel.unsubscribe(); };
+  }, [user?.id]);
+
   useEffect(() => {
     if (!user || policyChecked) return;
-
     const checkPolicy = async () => {
       const { data } = await supabase
         .from('policies')
@@ -39,43 +116,21 @@ export default function Dashboard() {
         .maybeSingle();
 
       setPolicyChecked(true);
-
-      if (!data) {
-        setShowPlanModal(true);
-      }
+      if (!data) setShowPlanModal(true);
     };
     checkPolicy();
   }, [user, policyChecked]);
 
   const handleActivatePlan = async () => {
     if (!modalSelectedPlan || !user) return;
-
     if (!userData?.upi_id || userData.upi_id.trim() === '') {
-      setToast({
-        show: true,
-        message: 'UPI ID is required to activate your shield. Please set it in Settings.',
-        type: 'error'
-      });
+      setToast({ show: true, message: 'UPI ID is required to activate your shield. Please set it in Settings.', type: 'error' });
       return;
     }
-
     setActivating(true);
-
     try {
-      const { data: existing } = await supabase
-        .from('policies')
-        .select('id')
-        .eq('user_id', user.id)
-        .eq('status', 'ACTIVE')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (existing) {
-        setPolicyChecked(true);
-        setShowPlanModal(false);
-        return;
-      }
+      const { data: existing } = await supabase.from('policies').select('id').eq('user_id', user.id).eq('status', 'ACTIVE').limit(1).maybeSingle();
+      if (existing) { setPolicyChecked(true); setShowPlanModal(false); return; }
 
       const { error } = await supabase.from('policies').insert({
         user_id: user.id,
@@ -85,35 +140,21 @@ export default function Dashboard() {
         weekly_payout_cap: modalSelectedPlan.weeklyPayoutCap,
         status: 'ACTIVE'
       });
-
       if (error) throw error;
 
       await supabase.from('notifications').insert({
-        user_id: user.id,
-        type: 'policy_active',
-        title: '🛡️ Shield Activated',
-        message: `Your ${modalSelectedPlan.name} is now active. Weekly premium: ₹${modalSelectedPlan.weeklyPremium}. Coverage up to: ₹${modalSelectedPlan.coverage.toLocaleString('en-IN')}. Weekly payout cap: ₹${modalSelectedPlan.weeklyPayoutCap.toLocaleString('en-IN')}. Payouts go to: ${userData?.upi_id || 'your UPI'}.`,
-        read: false,
-        created_at: new Date().toISOString(),
+        user_id: user.id, type: 'policy_active', title: '🛡️ Shield Activated',
+        message: `Your ${modalSelectedPlan.name} is now active. Weekly premium: ₹${modalSelectedPlan.weeklyPremium}. Coverage up to: ₹${modalSelectedPlan.coverage.toLocaleString('en-IN')}.`,
+        read: false, created_at: new Date().toISOString(),
       });
       if (typeof refetchNotifications === 'function') refetchNotifications();
-
       await new Promise(r => setTimeout(r, 800));
       await refetchActivePolicy();
       setShowPlanModal(false);
       setPolicyChecked(true);
-      setToast({
-        show: true,
-        message: `${modalSelectedPlan.name} activated successfully. You are now protected.`,
-        type: 'success'
-      });
+      setToast({ show: true, message: `${modalSelectedPlan.name} activated successfully.`, type: 'success' });
     } catch (err: any) {
-      console.error('Plan activation failed:', err);
-      setToast({
-        show: true,
-        message: err?.message || 'Plan activation failed. Please try again.',
-        type: 'error'
-      });
+      setToast({ show: true, message: err?.message || 'Plan activation failed.', type: 'error' });
     } finally {
       setActivating(false);
     }
@@ -127,745 +168,480 @@ export default function Dashboard() {
   }, [toast.show]);
 
   const [payoutsLoading, setPayoutsLoading] = useState(true);
-
   useEffect(() => {
     if (!user?.id) return;
     const fetchPayouts = async () => {
       setPayoutsLoading(true);
-      const { data, error } = await supabase
-        .from('payouts')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
+      const { data, error } = await supabase.from('payouts').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
       if (!error && data) setDashboardPayouts(data);
       setPayoutsLoading(false);
-    }
+    };
     fetchPayouts();
   }, [user?.id]);
 
   const [metrics, setMetrics] = useState({
-    totalPayoutAmount: 0,
-    totalPayoutCount: 0,
-    activePolicy: null as any,
+    totalPayoutAmount: 0, totalPayoutCount: 0, monthlyPayoutAmount: 0, activePolicy: null as any,
   });
 
   useEffect(() => {
     if (!user?.id) return;
     const fetchMetrics = async () => {
       const [payoutsRes, policyRes] = await Promise.all([
-        supabase.from('payouts').select('amount, status').eq('user_id', user.id),
+        supabase.from('payouts').select('amount, status, created_at').eq('user_id', user.id),
         supabase.from('policies').select('*').eq('user_id', user.id).eq('status', 'ACTIVE').order('created_at', { ascending: false }).limit(1).maybeSingle(),
       ]);
-
       const allPayouts = payoutsRes.data || [];
-      const creditedPayouts = allPayouts.filter(p => p.status === 'credited');
+      const creditedPayouts = allPayouts.filter(p => p.status === 'credited' || p.status === 'Credited');
       const totalPayoutAmount = creditedPayouts.reduce((sum, p) => sum + (p.amount || 0), 0);
-      const totalPayoutCount = creditedPayouts.length;
+      const now = new Date();
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const monthlyPayoutAmount = creditedPayouts
+        .filter(p => new Date(p.created_at) >= monthStart)
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
 
       setMetrics({
         totalPayoutAmount,
-        totalPayoutCount,
+        totalPayoutCount: creditedPayouts.length,
+        monthlyPayoutAmount,
         activePolicy: policyRes.data || null,
       });
     };
     fetchMetrics();
-  }, [user?.id]);
+  }, [user?.id, activePolicy]);
 
-  const selectedPlan = PLANS.find((p) => p.id === activePolicy?.plan_id || p.id === userData?.selectedPlan);
-  const totalPayouts = dashboardPayouts.reduce((sum, claim) => sum + claim.amount, 0);
+  // Disruption event count for zone intelligence
+  const [zoneEventCount, setZoneEventCount] = useState(0);
+  useEffect(() => {
+    if (!userData?.city) return;
+    const fetch = async () => {
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const { count } = await supabase.from('payouts').select('*', { count: 'exact', head: true }).gte('created_at', thirtyDaysAgo);
+      setZoneEventCount(count || 0);
+    };
+    fetch();
+  }, [userData?.city]);
 
-  const daysToRenewal = activePolicy  
-    ? Math.max(0, Math.ceil((new Date(activePolicy.end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
-    : 0;
-
-  const recommendation = getRecommendedPlan(
+  const recommendedPlanId = getRecommendedPlan(
     dcsOutput || { currentDcs: 30, disruptionProbability: 0, timeToPeakDisruption: 0, riskColor: 'green' } as any,
-    userData?.city_tier || 'Tier 1',
-    userData?.shield_score || 75
-  );
-  const recommendedPlanId = recommendation.recommendedPlan.id;
+    userData?.city_tier || 'Tier 1', userData?.shield_score || 75
+  ).recommendedPlan.id;
 
-  const getStatusColor = () => {
+  const getDcsGaugeColor = () => {
     switch (dcsOutput?.riskColor) {
-      case 'amber': return 'text-warning';
-      case 'red': return 'text-destructive';
-      case 'green':
-      default: return 'text-accent';
+      case 'amber': return '#F59E0B';
+      case 'red': return '#EF4444';
+      case 'green': default: return '#10B981';
     }
   };
 
-  const getStatusLabel = () => {
-    switch (dcsOutput?.riskColor) {
-      case 'amber': return 'Risk Alert';
-      case 'red': return 'Payout Triggered';
-      case 'green':
-      default: return 'All Clear';
-    }
-  };
+  // Coverage countdown
+  const coverageDaysLeft = useMemo(() => {
+    if (!metrics.activePolicy?.start_date) return 0;
+    const end = new Date(metrics.activePolicy.start_date);
+    end.setDate(end.getDate() + 7);
+    const diff = Math.max(0, Math.ceil((end.getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
+    return diff;
+  }, [metrics.activePolicy]);
 
-  const getStatusBgColor = () => {
-    switch (disruptionState.status) {
-      case 'safe':
-        return 'bg-accent';
-      case 'risk':
-        return 'bg-warning';
-      case 'triggered':
-        return 'bg-destructive';
-    }
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    show: { opacity: 1, transition: { staggerChildren: 0.1 } }
-  } as any;
-  const itemVariants = {
-    hidden: { opacity: 0, y: 15 },
-    show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
-  } as any;
+  // Protection metrics
+  const weeklyEarnings = userData?.weekly_earnings || 5000;
+  const weeklyPayoutCap = metrics.activePolicy?.weekly_payout_cap || 0;
+  const coverageRatio = weeklyEarnings > 0 ? Math.min((weeklyPayoutCap / weeklyEarnings) * 100, 100) : 0;
+  const weeklyPremium = metrics.activePolicy?.weekly_premium || 0;
+  const totalPremiumsPaid = weeklyPremium * Math.max(1, Math.ceil((Date.now() - new Date(metrics.activePolicy?.start_date || Date.now()).getTime()) / (7 * 24 * 60 * 60 * 1000)));
+  const protectionROI = totalPremiumsPaid > 0 ? ((metrics.totalPayoutAmount / totalPremiumsPaid) * 100) : 0;
 
   return (
-    <div className="min-h-screen bg-background pb-24 relative overflow-hidden font-sans selection:bg-primary/20">
-      {/* Background ambient light */}
-      <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 z-0 pointer-events-none opacity-50" />
-      <div className="absolute top-0 left-0 right-0 h-[400px] bg-gradient-to-b from-primary/10 via-background to-background pointer-events-none -z-10" />
+    <>
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary-container/5 via-background to-background pointer-events-none -z-10" />
 
-      {/* Header */}
-      <div className="pt-8 px-6 pb-6 relative z-10">
-        <div className="flex items-center justify-between mb-6">
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
-            <p className="text-sm font-medium text-muted-foreground tracking-wide mb-1">Welcome back,</p>
-            <div className="flex flex-col gap-1">
-              <h1 className="text-3xl font-bold tracking-tight text-foreground">{userData?.full_name || 'Worker'}</h1>
-              <div className="flex items-center gap-2 mt-1 flex-wrap">
-                {userData?.platform_type && (
-                  <span className="text-sm text-muted-foreground font-medium">{userData.platform_type}</span>
-                )}
-                {userData?.platform_type && userData?.city && <span className="text-muted-foreground/30">•</span>}
-                {userData?.city && userData?.city_tier && (
-                  <span className="text-sm text-foreground font-medium">
-                    {userData.city} · {userData.city_tier}
-                  </span>
-                )}
-                <span className="px-2.5 py-0.5 bg-primary/10 border border-primary/20 rounded-md text-[11px] font-bold tracking-wider uppercase text-primary ml-1 flex items-center gap-1">
-                  SHIELD <span style={{ fontFamily: '"JetBrains Mono", monospace' }}>{userData?.shield_score !== undefined ? userData.shield_score : 75}</span>
-                </span>
-                {userData?.upi_id && (
-                  <span className="text-sm text-muted-foreground/80 font-mono ml-2 border border-border/50 px-2 py-0.5 rounded-md">
-                    {(() => {
-                      const upi = userData.upi_id;
-                      if (!upi.includes('@')) return upi;
-                      const [name, provider] = upi.split('@');
-                      return `${name.substring(0, 4)}***@${provider}`;
-                    })()}
-                  </span>
-                )}
-              </div>
-            </div>
-          </motion.div>
-          <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="flex items-center gap-2">
-             <Button
-               variant="ghost"
-               size="icon"
-               onClick={() => navigate('/notifications')}
-               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0 relative"
-             >
-               <Bell className="w-5 h-5" />
-               {unreadCount > 0 && (
-                 <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-4 h-4 flex items-center justify-center font-bold font-[JetBrains_Mono]">
-                   {unreadCount > 9 ? '9+' : unreadCount}
-                 </span>
-               )}
-             </Button>
-             <Button
-               variant="ghost"
-               size="icon"
-               onClick={() => navigate('/settings')}
-               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0"
-             >
-               <Settings className="w-5 h-5" />
-             </Button>
-             <Button
-               variant="ghost"
-               size="icon"
-               onClick={() => navigate('/app-settings')}
-               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-muted text-foreground hover:scale-105 transition-all w-11 h-11 shrink-0"
-             >
-               <Monitor className="w-5 h-5" />
-             </Button>
-             <Button
-               variant="ghost"
-               size="icon"
-               onClick={() => setShowLogoutModal(true)}
-               className="rounded-full bg-card/60 backdrop-blur-md border border-border shadow-sm hover:bg-destructive/20 text-foreground hover:text-destructive hover:scale-105 transition-all w-11 h-11 shrink-0"
-             >
-               <LogOut className="w-5 h-5 transition-colors" />
-             </Button>
-          </motion.div>
-        </div>
-
-        {/* Top Plan Banner */}
-        {activePolicy && activePolicy.status !== 'CANCELLED' ? (
-          <div className={cn("border rounded-xl p-4", activePolicy.status === 'PAUSED' ? 'bg-amber-50 border-amber-200' : 'bg-green-50 border-green-200')}>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="font-bold text-slate-800 text-sm">
-                {activePolicy.plan_name}
-              </h3>
-              <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full", activePolicy.status === 'PAUSED' ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700')}>
-                {activePolicy.status || 'ACTIVE'}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <p className="text-slate-400">Weekly Premium</p>
-                <p className="font-bold font-[JetBrains_Mono] text-indigo-600">
-                  ₹{activePolicy.weekly_premium}/week
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-400">Coverage</p>
-                <p className="font-bold font-[JetBrains_Mono] text-slate-700">
-                  ₹{activePolicy.coverage_amount?.toLocaleString('en-IN')}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-400">Weekly Payout Cap</p>
-                <p className="font-bold font-[JetBrains_Mono] text-slate-700">
-                  ₹{activePolicy.weekly_payout_cap?.toLocaleString('en-IN')}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-400">Active Since</p>
-                <p className="font-medium text-slate-600">
-                  {new Date(activePolicy.start_date || new Date()).toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric'
-                  })}
-                </p>
-              </div>
-            </div>
+      <main className="w-full relative pb-28 md:pb-8">
+        {/* Top Header */}
+        <header className="sticky top-0 h-24 bg-background/80 backdrop-blur-xl border-b border-outline-variant/5 z-30 flex justify-between items-center px-8 border-l border-outline-variant/10">
+          <div className="flex flex-col">
+            <h1 className="text-2xl font-bold text-white tracking-tight">Overview</h1>
+            <p className="text-xs text-on-surface-variant font-medium tracking-wide uppercase">Financial Ground Control</p>
           </div>
-        ) : (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-center">
-            <p className="text-amber-700 font-semibold text-sm">
-              ⚠️ No Active Policy
-            </p>
-            <p className="text-amber-600 text-xs mt-1">
-              You are not protected. Choose a plan to activate your GigKavacham shield.
-            </p>
-            <button
-              onClick={() => {
-                // Navigate or open modal here. Let's redirect to policy management.
-                navigate('/policy-management');
-              }}
-              className="mt-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors">
-              Choose a Plan
+          <div className="flex items-center space-x-4">
+            <NotificationsDropdown />
+            <button className="w-12 h-12 rounded-full glass-card border border-outline-variant/20 flex items-center justify-center text-on-surface kinetic-button lg:hidden shadow-lg" onClick={() => navigate('/settings')}>
+              <span className="material-symbols-outlined">settings</span>
             </button>
           </div>
-        )}
-      </div>
+        </header>
 
-      <motion.div 
-        variants={containerVariants}
-        initial="hidden"
-        animate="show"
-        className="px-6 space-y-6 relative z-10"
-      >
-        {/* Horizontal Metrics Strip */}
-        <motion.div variants={itemVariants} className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Total earned */}
-          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Total Earned</p>
-            <p className="text-xl font-bold font-[JetBrains_Mono] text-green-600">
-              ₹{metrics.totalPayoutAmount.toLocaleString('en-IN')}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-0.5 font-medium">
-              {metrics.totalPayoutCount} payouts
-            </p>
-          </Card>
-
-          {/* Active plan */}
-          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Active Plan</p>
-            <p className="text-sm font-bold text-foreground">
-              {metrics.activePolicy?.plan_name || 'None'}
-            </p>
-            <p className="text-xs font-[JetBrains_Mono] text-primary mt-0.5 font-bold">
-              {metrics.activePolicy ? `₹${metrics.activePolicy.weekly_premium}/week` : 'Choose a plan'}
-            </p>
-          </Card>
-
-          {/* Coverage */}
-          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Coverage</p>
-            <p className="text-xl font-bold font-[JetBrains_Mono] text-foreground">
-              {metrics.activePolicy ? `₹${metrics.activePolicy.coverage_amount?.toLocaleString('en-IN')}` : '₹0'}
-            </p>
-          </Card>
-
-          {/* Shield Score */}
-          <Card className="bg-card/80 backdrop-blur-xl border-border p-4 rounded-[1.25rem] hover:bg-card hover:shadow-lg transition-all shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Shield Score</p>
-            <p className="text-xl font-bold font-[JetBrains_Mono] text-indigo-500">
-              {userData?.shield_score || 75}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-0.5 font-medium">out of 100</p>
-          </Card>
-        </motion.div>
-
-        {/* Live Zone Status */}
-        <motion.div variants={itemVariants}>
-          <Card className="p-6 bg-card/80 backdrop-blur-xl border-border rounded-[1.5rem] relative overflow-hidden shadow-sm hover:shadow-lg transition-all">
-            {disruptionState.dcs > 50 && (
-               <div className={cn("absolute top-0 right-0 w-48 h-48 rounded-full blur-[80px] -translate-y-1/2 translate-x-1/2 pointer-events-none opacity-20", getStatusBgColor())} />
+        <div className="p-6 md:p-8 space-y-6">
+          {/* ═══ LIVE PAYOUT PIPELINE (when active) ═══ */}
+          <AnimatePresence>
+            {livePayout && (
+              <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}>
+                <PayoutPipeline
+                  payoutResult={livePayout}
+                  triggerVerified={true}
+                  policyConfirmed={true}
+                  fraudCleared={livePayout.status !== 'failed'}
+                />
+              </motion.div>
             )}
-            <div className="flex items-center justify-between mb-8 relative z-10">
-              <h3 className="text-lg font-bold tracking-tight text-foreground">Live Zone Monitor</h3>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate('/disruption-live')}
-                className="rounded-full bg-muted/50 backdrop-blur border-border hover:bg-muted shadow-sm text-xs font-bold text-foreground"
-              >
-                <Eye className="w-3.5 h-3.5 mr-1.5" />
-                View Radar
-              </Button>
-            </div>
+          </AnimatePresence>
 
-            <div className="flex flex-col md:flex-row items-center gap-8 relative z-10">
-              {/* Circular DCS Score (Gradient Ring) */}
-              <div className="relative w-40 h-40 shrink-0">
-                <svg className="w-full h-full transform -rotate-90 drop-shadow-lg">
-                  <defs>
-                    <linearGradient id="dcsGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor={
-                        dcsOutput?.riskColor === 'green' ? 'hsl(var(--accent))' :
-                        dcsOutput?.riskColor === 'amber' ? 'hsl(var(--warning))' : 'hsl(var(--destructive))'
-                      } />
-                      <stop offset="100%" stopColor={
-                        dcsOutput?.riskColor === 'green' ? '#4ADE80' :
-                        dcsOutput?.riskColor === 'amber' ? '#FDE047' : '#FCA5A5'
-                      } />
-                    </linearGradient>
-                    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                       <feGaussianBlur stdDeviation="4" result="blur" />
-                       <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                    </filter>
-                  </defs>
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="72"
-                    stroke="rgba(128,128,128,0.15)"
-                    strokeWidth="14"
-                    fill="transparent"
-                  />
-                  <motion.circle
-                    cx="80"
-                    cy="80"
-                    r="72"
-                    stroke="url(#dcsGradient)"
-                    strokeWidth="14"
-                    fill="transparent"
-                    strokeLinecap="round"
-                    filter="url(#glow)"
-                    strokeDasharray={452.39} /* 2 * PI * 72 */
-                    initial={{ strokeDashoffset: 452.39 }}
-                    animate={{ strokeDashoffset: 452.39 - ((dcsOutput?.currentDcs ?? 35) / 100) * 452.39 }}
-                    transition={{ duration: 0.5, ease: 'backOut' }}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center -mt-2">
-                  <span className={cn('text-5xl font-extrabold tracking-tighter drop-shadow-sm', getStatusColor())}>
-                    <CountUp to={dcsOutput?.currentDcs ?? 35} duration={0.5} />
-                  </span>
-                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mt-1">DCS Index</span>
+          {/* Top Banner (Active Coverage) */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass-card p-8 rounded-[2rem] border border-outline-variant/10 shadow-[0_20px_40px_rgba(0,0,0,0.4)] relative overflow-hidden group">
+            <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[radial-gradient(circle_at_top_right,rgba(91,95,255,0.15),transparent_60%)] pointer-events-none" />
+            <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+              <div className="flex items-start space-x-6">
+                <div className="w-16 h-16 rounded-2xl bg-surface-container-high border border-outline-variant/20 flex items-center justify-center text-emerald-400 liquid-glow shrink-0">
+                  <span className="material-symbols-outlined text-3xl">verified_user</span>
                 </div>
-                
-                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs text-slate-500 text-center w-full">
-                  Next window forecast:
-                  <span className="font-semibold font-[JetBrains_Mono] text-slate-700 ml-1">
-                    {dcsOutput?.forecastDcs ?? '--'}/100
-                  </span>
+                <div>
+                  <div className="inline-flex items-center space-x-2 px-3 py-1 rounded border border-outline-variant/10 bg-surface-container mb-3">
+                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                    <span className="text-[10px] uppercase tracking-widest font-mono text-emerald-400 font-bold">{metrics.activePolicy?.status || 'No Active Policy'}</span>
+                  </div>
+                  <h2 className="text-3xl font-headline font-bold text-white tracking-tight">{metrics.activePolicy ? metrics.activePolicy.plan_name : 'Unprotected'}</h2>
+                  <p className="text-sm text-on-surface-variant mt-2 font-medium max-w-sm">Deep protection logic is continuously verifying conditions.</p>
                 </div>
               </div>
-
-              {/* Status Indicator & AI Insight inside Card */}
-              <div className="flex-1 space-y-4 w-full mt-4 md:mt-0">
-                <div className="flex items-center justify-between p-4 bg-muted/40 rounded-2xl border border-border backdrop-blur-sm">
-                  <div className="flex items-center gap-3 flex-1">
-                    <div className={cn("w-2.5 h-2.5 rounded-full animate-pulse shadow-[0_0_10px_currentColor]", getStatusBgColor())} />
-                    <span className="font-bold tracking-wide text-foreground uppercase">{dcsOutput?.riskLabel || 'Loading...'}</span>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={toggleDisruptionDemo}
-                    className="text-xs h-8 bg-background/50 hover:bg-background border border-border text-muted-foreground hover:text-foreground rounded-full px-4"
-                  >
-                    Simulate
-                  </Button>
+              <div className="flex gap-4 w-full md:w-auto">
+                <div className="bg-surface-container/50 border border-outline-variant/10 rounded-2xl p-4 flex-1 md:flex-initial">
+                  <p className="text-[10px] uppercase text-on-surface-variant tracking-wider font-bold mb-1">Max Cover</p>
+                  <p className="font-mono text-xl font-bold text-white">₹{metrics.activePolicy ? metrics.activePolicy.coverage_amount.toLocaleString('en-IN') : '0'}</p>
                 </div>
-
-                <div className={cn("mt-3 rounded-lg p-3 text-xs", 
-                  dcsOutput?.riskColor === 'red' ? 'bg-red-500/10 border border-red-500/20 text-red-500' :
-                  dcsOutput?.riskColor === 'amber' ? 'bg-amber-500/10 border border-amber-500/20 text-amber-500' :
-                  'bg-green-500/10 border border-green-500/20 text-green-500'
-                )}>
-                  {dcsOutput?.explanation || "Retrieving local zone telemetry predictions..."}
+                <div className="bg-surface-container/50 border border-outline-variant/10 rounded-2xl p-4 flex-1 md:flex-initial">
+                  <p className="text-[10px] uppercase text-on-surface-variant tracking-wider font-bold mb-1">Premium</p>
+                  <p className="font-mono text-xl font-bold text-primary-fixed">₹{metrics.activePolicy ? metrics.activePolicy.weekly_premium : '0'} <span className="text-xs text-on-surface-variant font-sans normal-case">/wk</span></p>
                 </div>
-
-                <div className="mt-2 text-xs text-muted-foreground flex items-center justify-between">
-                  <div>
-                    Disruption probability (12h):
-                    <span className="font-bold font-[JetBrains_Mono] ml-1 text-foreground">
-                      {dcsOutput ? Math.round(dcsOutput.disruptionProbability * 100) + '%' : '--'}
-                    </span>
+                {/* Coverage Countdown */}
+                {metrics.activePolicy && (
+                  <div className="bg-surface-container/50 border border-outline-variant/10 rounded-2xl p-4 flex-1 md:flex-initial relative">
+                    <p className="text-[10px] uppercase text-on-surface-variant tracking-wider font-bold mb-1">Days Left</p>
+                    <div className="flex items-center gap-2">
+                      <svg width="32" height="32" viewBox="0 0 36 36" className="shrink-0">
+                        <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(69,69,85,0.3)" strokeWidth="3" />
+                        <circle cx="18" cy="18" r="15" fill="none" stroke="#10B981" strokeWidth="3" strokeLinecap="round"
+                          strokeDasharray={`${(coverageDaysLeft / 7) * 94} 94`}
+                          transform="rotate(-90 18 18)"
+                        />
+                      </svg>
+                      <span className="font-mono text-xl font-bold text-emerald-400">{coverageDaysLeft}</span>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-muted-foreground/60">
-                    Updated {new Date().toLocaleTimeString()}
-                  </div>
-                </div>
+                )}
               </div>
             </div>
-          </Card>
-        </motion.div>
-
-        {/* Recent Payouts */}
-        <motion.div variants={itemVariants}>
-          <div className="flex items-center justify-between mb-4 mt-2">
-            <h3 className="text-lg font-bold tracking-tight text-foreground">Recent Payouts</h3>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate('/claims-history')}
-              className="text-xs text-primary font-bold hover:bg-primary/10"
-            >
-              View All
-            </Button>
-          </div>
-          <div className="space-y-3">
-            {dashboardPayouts.length > 0 ? (
-              dashboardPayouts.slice(0, 3).map((payout) => (
-                <Card key={payout.id} className="p-4 bg-card/80 backdrop-blur-xl border border-border shadow-sm rounded-2xl flex items-start gap-4 hover:bg-card transition-colors">
-                  <div className="w-10 h-10 rounded-full bg-green-500/10 flex items-center justify-center shrink-0 border border-green-500/20">
-                    <TrendingUp className="w-4 h-4 text-green-500" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-bold text-foreground mb-0.5">{payout.reason}</p>
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{new Date(payout.created_at).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} • {payout.payout_method || 'UPI'}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-lg font-extrabold text-foreground" style={{ fontFamily: '"JetBrains Mono", monospace' }}>+₹{payout.amount}</p>
-                    <span className="text-[10px] font-bold text-green-500 uppercase tracking-widest bg-green-500/10 px-1.5 py-0.5 rounded-sm">Credited</span>
-                  </div>
-                </Card>
-              ))
-            ) : (
-              <Card className="p-6 bg-card/60 backdrop-blur border border-border border-dashed shadow-sm rounded-2xl flex flex-col items-center justify-center text-center">
-                <FileText className="w-8 h-8 text-muted-foreground/50 mb-2" />
-                <p className="text-sm font-bold tracking-tight mb-1">No Recent Payouts</p>
-                <p className="text-xs font-medium text-muted-foreground max-w-[200px]">Earnings credited automatically from zone disruptions will appear here.</p>
-              </Card>
+            {!metrics.activePolicy && (
+              <div className="mt-6 flex justify-end relative z-10">
+                <button onClick={() => setShowPlanModal(true)} className="kinetic-button px-6 py-3 rounded-full bg-gradient-to-r from-primary-container to-secondary-container text-white font-semibold text-sm shadow-[0_5px_20px_rgba(91,95,255,0.3)]">Activate Cover Now</button>
+              </div>
             )}
-          </div>
-        </motion.div>
+          </motion.div>
 
-      </motion.div>
+          {mlPremium && (
+            <div className="mt-3 bg-indigo-50 border border-indigo-200 rounded-xl p-4">
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-xs bg-indigo-600 text-white px-2 py-0.5 rounded-full font-semibold">
+                  AI Calculated
+                </span>
+              </div>
+              <p className="text-xl font-bold font-[JetBrains_Mono] text-indigo-600">
+                ₹{mlPremium.final_premium}
+                <span className="text-sm font-normal text-slate-400">/week</span>
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {mlPremium.explanation}
+              </p>
+            </div>
+          )}
 
-      {/* Bottom Navigation */}
-      <BottomNav />
-
-      {/* Logout Modal */}
-      <AnimatePresence>
-        {showLogoutModal && (
-          <>
-            <motion.div 
-              initial={{ opacity: 0 }} 
-              animate={{ opacity: 1 }} 
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100]"
-              onClick={() => setShowLogoutModal(false)}
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }} 
-              animate={{ opacity: 1, scale: 1, y: 0 }} 
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm bg-card border border-border shadow-2xl rounded-[2rem] p-6 z-[100] flex flex-col"
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-12 h-12 bg-destructive/10 rounded-full flex items-center justify-center border border-destructive/20">
-                  <LogOut className="w-6 h-6 text-destructive" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* ═══ DCS RING (Upgraded) ═══ */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="glass-panel col-span-1 border border-outline-variant/10 rounded-[2rem] p-8 relative shadow-xl overflow-hidden group">
+              <div className="flex justify-between items-start mb-6">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-white tracking-tight text-lg">Live Risk Index</h3>
+                    <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30">
+                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
+                      <span className="text-[8px] uppercase tracking-widest text-emerald-400 font-bold">Live</span>
+                    </div>
+                    {mlOnline ? (
+                      <span className="flex items-center gap-1 text-xs text-green-500">
+                        <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+                        AI Active
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 text-xs text-slate-400">
+                        <span className="w-2 h-2 rounded-full bg-slate-300" />
+                        AI Offline
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] uppercase text-on-surface-variant font-mono tracking-widest mt-1">{userData?.city} • {userData?.city_tier}</p>
+                  <p className="text-[9px] text-on-surface-variant/50 mt-0.5">Updates every 30s</p>
                 </div>
-                <button 
-                  onClick={() => setShowLogoutModal(false)} 
-                  className="w-8 h-8 rounded-full bg-muted hover:bg-muted/80 flex items-center justify-center transition-colors border border-border"
-                >
-                  <X className="w-4 h-4 text-muted-foreground" />
+                <button onClick={() => navigate('/disruption-live')} className="text-on-surface-variant group-hover:text-primary-fixed transition-colors">
+                  <span className="material-symbols-outlined">open_in_new</span>
                 </button>
               </div>
-              <h3 className="text-xl font-bold mb-2 text-foreground">Secure Logout</h3>
-              <p className="text-sm text-muted-foreground mb-6">Are you sure you want to log out of your session? You will be redirected to the landing page.</p>
 
-              <div className="flex gap-3">
-                <Button 
-                  variant="outline" 
-                  className="flex-1 rounded-xl h-12 border-border" 
-                  onClick={() => setShowLogoutModal(false)}
-                >
-                  Cancel
-                </Button>
-                <Button 
-                  className="flex-1 rounded-xl h-12 bg-destructive hover:bg-destructive/90 text-white font-bold tracking-wide border-none" 
-                  onClick={async () => {
-                    await logout();
-                    navigate('/');
-                  }}
-                >
-                  Logout
-                </Button>
+              {/* Animated SVG Ring */}
+              <div className="relative h-48 flex items-center justify-center">
+                <svg viewBox="0 0 120 120" className="w-40 h-40 drop-shadow-2xl">
+                  {/* Background ring */}
+                  <circle cx="60" cy="60" r="48" fill="none" stroke="rgba(69,69,85,0.2)" strokeWidth="10" />
+                  {/* Animated arc */}
+                  <motion.circle
+                    cx="60" cy="60" r="48" fill="none"
+                    stroke={getDcsGaugeColor()}
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={`${2 * Math.PI * 48}`}
+                    initial={{ strokeDashoffset: 2 * Math.PI * 48 }}
+                    animate={{ strokeDashoffset: (2 * Math.PI * 48) - ((dcsOutput?.currentDcs ?? 0) / 100) * (2 * Math.PI * 48) }}
+                    transition={{ duration: 1, ease: 'easeOut' }}
+                    transform="rotate(-90 60 60)"
+                    style={{ filter: 'drop-shadow(0 0 12px currentColor)' }}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span className="text-5xl font-mono tracking-tighter font-black text-white mix-blend-plus-lighter">
+                    <CountUp to={dcsOutput?.currentDcs ?? 0} />
+                  </span>
+                  <span className="text-xs uppercase tracking-widest text-on-surface-variant font-bold">DCS</span>
+                </div>
+              </div>
+
+              {/* Sparkline */}
+              {dcsHistory.length > 1 && (
+                <div className="flex items-center justify-center mt-2">
+                  <ResponsiveContainer width={120} height={40}>
+                    <LineChart data={dcsHistory}>
+                      <Line type="monotone" dataKey="value" stroke={getDcsGaugeColor()} strokeWidth={2} dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+
+              <div className={cn("mt-4 rounded-xl p-4 text-xs font-medium border text-center transition-colors shadow-sm",
+                dcsOutput?.riskColor === 'red' ? 'bg-error-container/20 border-error/30 text-error' :
+                dcsOutput?.riskColor === 'amber' ? 'bg-warning/10 border-warning/30 text-warning' :
+                'bg-surface-container border-outline-variant/20 text-emerald-400'
+              )}>
+                {dcsOutput?.riskLabel || 'Status Stable'}
               </div>
             </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+
+            {/* ═══ EARNINGS PROTECTION WIDGET ═══ */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass-panel col-span-1 border border-outline-variant/10 rounded-[2rem] p-8 shadow-xl flex flex-col relative overflow-hidden">
+              <div className="absolute -right-20 -bottom-20 w-64 h-64 bg-primary-container/10 blur-[60px] rounded-full pointer-events-none" />
+              <div className="relative z-10 flex flex-col h-full">
+                <h3 className="font-bold text-white tracking-tight text-lg mb-1">Your Protection</h3>
+                <p className="text-xs text-on-surface-variant mb-4">Earnings coverage summary</p>
+
+                {/* Coverage ratio bar */}
+                <div className="mb-4">
+                  <div className="flex justify-between mb-1">
+                    <span className="text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">Coverage Ratio</span>
+                    <span className={cn("font-mono text-sm font-black",
+                      coverageRatio >= 80 ? 'text-emerald-400' : coverageRatio >= 50 ? 'text-primary-fixed' : 'text-warning'
+                    )}>{coverageRatio.toFixed(0)}%</span>
+                  </div>
+                  <div className="h-2 bg-outline-variant/10 rounded-full overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${coverageRatio}%` }}
+                      transition={{ duration: 1 }}
+                      className={cn("h-full rounded-full",
+                        coverageRatio >= 80 ? 'bg-emerald-500' : coverageRatio >= 50 ? 'bg-primary-container' : 'bg-warning'
+                      )}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 mb-4">
+                  <MiniMetric label="Weekly Earnings" value={`₹${weeklyEarnings.toLocaleString('en-IN')}`} />
+                  <MiniMetric label="Payout Cap" value={`₹${weeklyPayoutCap.toLocaleString('en-IN')}`} />
+                  <MiniMetric label="This Month" value={`₹${metrics.monthlyPayoutAmount.toLocaleString('en-IN')}`} />
+                  <MiniMetric label="All Time" value={`₹${metrics.totalPayoutAmount.toLocaleString('en-IN')}`} />
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-t border-outline-variant/10">
+                  <span className="text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">Return on Protection</span>
+                  <span className="font-mono text-sm font-black text-primary-fixed">{protectionROI.toFixed(0)}%</span>
+                </div>
+
+                <div className="mt-auto pt-4">
+                  <div className="p-4 bg-surface-container rounded-xl border border-outline-variant/10 flex items-center justify-between group cursor-pointer hover:border-primary-container/30 transition-colors" onClick={() => navigate('/claims-history')}>
+                    <div className="flex items-center space-x-3">
+                      <div className="w-8 h-8 rounded-full bg-surface-container-high flex items-center justify-center text-on-surface group-hover:text-primary-fixed transition-colors">
+                        <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
+                      </div>
+                      <span className="text-sm font-bold text-white tracking-wide">View History</span>
+                    </div>
+                    <span className="material-symbols-outlined text-on-surface-variant group-hover:translate-x-1 transition-transform group-hover:text-primary-fixed">chevron_right</span>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* ═══ ZONE RISK INTELLIGENCE ═══ */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="glass-panel col-span-1 border border-outline-variant/10 rounded-[2rem] p-8 shadow-xl flex flex-col">
+              <h3 className="font-bold text-white tracking-tight text-lg mb-1">Zone Intelligence</h3>
+              <p className="text-[10px] uppercase text-on-surface-variant font-mono tracking-widest mb-4">{userData?.city} • {userData?.city_tier}</p>
+
+              <div className="flex items-center gap-3 mb-4">
+                <span className="text-xs text-on-surface-variant">This Week's Risk:</span>
+                <span className={cn("px-2 py-0.5 rounded text-xs font-bold uppercase",
+                  dcsOutput?.riskColor === 'red' ? 'bg-error/20 text-error' :
+                  dcsOutput?.riskColor === 'amber' ? 'bg-warning/20 text-warning' :
+                  'bg-emerald-500/20 text-emerald-400'
+                )}>{dcsOutput?.riskLabel || 'Safe'}</span>
+                <span className="material-symbols-outlined text-sm text-on-surface-variant">
+                  {(dcsOutput?.forecastDcs ?? 0) > (dcsOutput?.currentDcs ?? 0) ? 'trending_up' : 'trending_down'}
+                </span>
+              </div>
+
+              <div className="bg-surface-container/50 rounded-xl p-3 border border-outline-variant/10 mb-4 text-xs text-on-surface-variant">
+                Your zone has triggered <span className="font-mono font-bold text-white">{zoneEventCount}</span> payout events in the past 30 days.
+              </div>
+
+              <div className="bg-surface-container/50 rounded-xl p-3 border border-outline-variant/10 mb-4">
+                <p className="text-[9px] uppercase tracking-widest text-on-surface-variant font-bold mb-1">12h Forecast</p>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-lg font-bold text-white">{dcsOutput?.forecastDcs ?? 0}/100</span>
+                  <span className="text-[10px] text-on-surface-variant">—</span>
+                  <span className="text-[10px] text-on-surface-variant">{((dcsOutput?.disruptionProbability ?? 0) * 100).toFixed(0)}% disruption chance</span>
+                </div>
+              </div>
+
+              {/* DCS Alert Banners */}
+              {(dcsOutput?.currentDcs ?? 0) >= 70 && (
+                <div className="bg-error/10 border border-error/30 rounded-xl p-3 text-xs text-error font-medium mb-3">
+                  🚨 PAYOUT TRIGGER ZONE — Your claim is being processed automatically. Check your UPI for incoming payment.
+                </div>
+              )}
+              {(dcsOutput?.currentDcs ?? 0) >= 50 && (dcsOutput?.currentDcs ?? 0) < 70 && (
+                <div className="bg-warning/10 border border-warning/30 rounded-xl p-3 text-xs text-warning font-medium mb-3">
+                  ⚡ Elevated risk detected. Ensure your policy is ACTIVE to receive automatic payout if DCS crosses 70.
+                </div>
+              )}
+
+              {/* System Feed (compact) */}
+              <div className="flex-1 mt-2">
+                <p className="text-[10px] uppercase tracking-widest text-on-surface-variant font-bold mb-3">Recent Activity</p>
+                <div className="space-y-3">
+                  {dashboardPayouts.slice(0, 2).map((payout, i) => (
+                    <div key={payout.id || i} className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
+                        <span className="material-symbols-outlined text-[12px] text-emerald-400">add</span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{payout.reason}</p>
+                        <p className="text-[10px] font-mono text-emerald-400 font-bold">+₹{payout.amount}</p>
+                      </div>
+                    </div>
+                  ))}
+                  {dashboardPayouts.length === 0 && (
+                    <p className="text-xs text-on-surface-variant/50 text-center">No activity yet</p>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </main>
 
       {/* Plan selection Modal */}
       {showPlanModal && (
-        <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 md:p-8">
-            <div className="text-center mb-8">
-              <h2 className="text-2xl font-bold text-slate-800 font-[Plus_Jakarta_Sans]">
-                Choose Your Protection Plan
-              </h2>
-              <p className="text-slate-500 text-sm mt-2">
-                You are not covered yet. Select a plan to activate your GigKavacham shield and protect your income.
+        <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-surface-container-lowest border border-outline-variant/10 rounded-[2rem] shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-y-auto p-6 md:p-10 glass-card custom-scrollbar">
+            <div className="text-center mb-10">
+              <h2 className="text-3xl font-bold text-white font-headline tracking-tight">Deploy Coverage</h2>
+              <p className="text-on-surface-variant text-sm mt-3 max-w-lg mx-auto">
+                No active policy detected. Provision a smart contract to protect your liquidity flow immediately.
               </p>
-              <div className="mt-3 inline-flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-full px-4 py-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                <span className="text-amber-700 text-xs font-medium">You are currently unprotected</span>
-              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
               {PLANS.map((plan) => {
                 const isRecommended = plan.id === recommendedPlanId;
                 return (
-                <div
-                  key={plan.id}
-                  onClick={() => setModalSelectedPlan(plan)}
-                  className={`relative border-2 rounded-xl p-5 cursor-pointer transition-all duration-200 ${
+                <div key={plan.id} onClick={() => setModalSelectedPlan(plan)}
+                  className={cn(
+                    "relative border rounded-2xl p-6 cursor-pointer transition-all duration-300 group overflow-hidden bg-surface-container/50 backdrop-blur",
                     modalSelectedPlan?.id === plan.id
-                      ? 'border-indigo-600 bg-indigo-50 shadow-lg scale-[1.02]'
-                      : 'border-slate-200 hover:border-indigo-300 bg-white'
-                  }`}
+                      ? "border-primary-container bg-primary-container/10 scale-[1.02] shadow-[0_0_30px_rgba(91,95,255,0.15)]"
+                      : "border-outline-variant/20 hover:border-outline-variant/50 hover:bg-surface-container"
+                  )}
                 >
                   {isRecommended && (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-xs font-semibold px-3 py-1 rounded-full whitespace-nowrap">
-                      Recommended for Your Risk Profile
-                    </div>
+                    <div className="absolute top-0 inset-x-0 bg-primary-container text-white text-[10px] font-bold uppercase tracking-widest py-1.5 text-center shadow-md">AI Recommended</div>
                   )}
-
-                  <h3 className="font-bold text-slate-800 text-lg mb-1">{plan.name}</h3>
-
-                  <div className="flex items-baseline gap-1 mb-3">
-                    <span className="text-2xl font-bold text-indigo-600 font-[JetBrains_Mono]">
-                      ₹{plan.weeklyPremium}
-                    </span>
-                    <span className="text-slate-400 text-sm">/week<br/>(₹{plan.dailyPremium}/day)</span>
+                  <h3 className="font-bold text-white text-xl mb-1 pt-4 font-headline">{plan.name}</h3>
+                  <div className="flex items-baseline gap-1 mb-4">
+                    <span className="text-3xl font-black text-primary-fixed font-mono tracking-tighter">₹{plan.weeklyPremium}</span>
+                    <span className="text-on-surface-variant text-xs font-medium">/wk</span>
                   </div>
-
-                  <div className="text-xs text-slate-500 mb-3">
-                    Coverage up to{' '}
-                    <span className="font-semibold text-slate-700 font-[JetBrains_Mono]">
-                      ₹{plan.coverage.toLocaleString('en-IN')}
-                    </span>
+                  <div className="text-sm text-on-surface-variant mb-4 font-medium">
+                    Limits up to <span className="font-bold text-white font-mono mix-blend-plus-lighter">₹{plan.coverage.toLocaleString('en-IN')}</span>
                   </div>
-
-                  <div className="text-xs text-slate-400 mb-4">
-                    Weekly payout cap:{' '}
-                    <span className="font-medium text-slate-600 font-[JetBrains_Mono]">
-                      ₹{plan.weeklyPayoutCap.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-
-                  <ul className="space-y-1.5">
+                  <ul className="space-y-3 border-t border-outline-variant/10 pt-4">
                     {plan.features.map((feature, i) => (
-                      <li key={i} className="flex items-start gap-2 text-xs text-slate-600">
-                        <span className="text-green-500 mt-0.5">✓</span>
+                      <li key={i} className="flex items-start gap-3 text-xs text-on-surface-variant font-medium">
+                        <span className="material-symbols-outlined text-primary-fixed text-[16px] shrink-0">check_circle</span>
                         {feature}
                       </li>
                     ))}
                   </ul>
-
-                  <div className="mt-4 text-xs text-slate-400 italic">
-                    Best for: {plan.idealFor}
-                  </div>
                 </div>
               )})}
             </div>
 
-            {modalSelectedPlan && (
-              <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 mb-6">
-                <p className="text-sm text-indigo-800 font-medium">
-                  You selected <span className="font-bold">{modalSelectedPlan.name}</span> — ₹{modalSelectedPlan.weeklyPremium}/week
-                </p>
-                {modalSelectedPlan.id === recommendedPlanId && (
-                  <p className="text-xs text-indigo-600 mt-1.5 font-medium flex items-center gap-1">
-                    <Shield className="w-3.5 h-3.5" />
-                    Intelligently recommended based on your current zone risk exposure and profile
-                  </p>
-                )}
-                <p className="text-xs text-indigo-500 mt-2 border-t border-indigo-200/50 pt-2">
-                  Payout UPI: {userData?.upi_id || 'Not set — update in settings'}
-                </p>
-              </div>
-            )}
-
-            <button
-              onClick={handleActivatePlan}
-              disabled={!modalSelectedPlan || activating}
-              className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold py-4 rounded-xl transition-all duration-200 text-base flex items-center justify-center gap-2"
-            >
-              {activating ? (
-                <>
-                  <span className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
-                  Activating...
-                </>
-              ) : (
-                <>
-                  🛡️ Activate {modalSelectedPlan?.name || 'Plan'} — ₹{modalSelectedPlan?.weeklyPremium}/week (₹{((modalSelectedPlan?.weeklyPremium || 0) / 7).toFixed(1)}/day)
-                </>
-              )}
-            </button>
-
-            <p className="text-center mt-4">
-              <button
-                onClick={() => {
-                  setShowPlanModal(false);
-                  setPolicyChecked(true);
-                }}
-                className="text-xs text-slate-400 hover:text-slate-600 underline underline-offset-2 transition-colors"
+            <div className="flex flex-col items-center gap-4">
+              <button onClick={handleActivatePlan} disabled={!modalSelectedPlan || activating}
+                className="w-full md:w-auto min-w-[300px] kinetic-button bg-primary-container hover:bg-primary text-white font-bold tracking-wide py-4 md:py-5 px-8 rounded-full transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_10px_30px_rgba(91,95,255,0.3)] disabled:shadow-none font-headline text-lg"
               >
-                I'll choose a plan later (not recommended)
+                {activating ? "Provisioning Policy..." : `Confirm ${modalSelectedPlan?.name || ''} Setup`}
               </button>
-            </p>
+              <button onClick={() => { setShowPlanModal(false); setPolicyChecked(true); }}
+                className="text-xs text-on-surface-variant hover:text-white uppercase tracking-widest font-bold mt-2 hover:underline underline-offset-4"
+              >
+                Bypass Registration
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {toast.show && (
-        <div className={`fixed bottom-6 right-6 z-[100] px-5 py-3 rounded-xl shadow-xl text-white text-sm font-medium flex items-center gap-2 transition-all ${toast.type === 'success' ? 'bg-green-600' : 'bg-red-500'}`}>
-          {toast.type === 'success' ? '✓' : '✗'} {toast.message}
+        <div className={cn("fixed bottom-24 lg:bottom-8 right-8 z-[100] px-6 py-4 rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.5)] text-white text-sm font-bold flex items-center gap-3 backdrop-blur-xl border", toast.type === 'success' ? 'bg-emerald-900/40 border-emerald-500/30' : 'bg-error-container/40 border-error/30')}>
+          <span className="material-symbols-outlined">{toast.type === 'success' ? 'verified' : 'error'}</span>
+          {toast.message}
         </div>
       )}
+    </>
+  );
+}
+
+// ─── Helper Components ─────────────────────────────────────
+
+function MiniMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="bg-surface-container/50 rounded-lg p-2 border border-outline-variant/10">
+      <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-0.5">{label}</p>
+      <p className="font-mono text-xs font-bold text-white truncate">{value}</p>
     </div>
   );
 }
 
 function CountUp({ to, duration = 0.5 }: { to: number; duration?: number }) {
   const [value, setValue] = useState(0);
-
   useEffect(() => {
     const controls = animate(0, to, {
       duration: duration,
-      onUpdate(value) {
-        setValue(Math.floor(value));
-      }
+      onUpdate(value) { setValue(Math.floor(value)); }
     });
     return () => controls.stop();
   }, [to, duration]);
-
   return <>{value.toLocaleString('en-IN')}</>;
 }
-
-function ActionCard({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <Card
-      onClick={onClick}
-      className="p-4 group cursor-pointer bg-card hover:bg-card/80 border-border hover:border-primary/50 shadow-sm hover:shadow-md rounded-[1.25rem] transition-all duration-300 active:scale-[0.98]"
-    >
-      <div className="flex flex-col justify-center gap-3">
-        <div className="w-10 h-10 bg-muted rounded-[10px] flex items-center justify-center text-muted-foreground group-hover:text-primary group-hover:bg-primary/10 transition-colors border border-border">
-          {icon}
-        </div>
-        <span className="text-[13px] font-bold tracking-tight text-foreground/80 group-hover:text-foreground transition-colors">{label}</span>
-      </div>
-    </Card>
-  );
-}
-
-function BottomNav() {
-  const navigate = useNavigate();
-
-  return (
-    <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-xl border-t border-border shadow-[0_-4px_24px_rgba(0,0,0,0.02)] pb-safe z-50">
-      <div className="max-w-md mx-auto grid grid-cols-4 px-2 py-2">
-        <NavItem
-          icon={<Shield className="w-5 h-5" />}
-          label="Home"
-          active
-          onClick={() => navigate('/dashboard')}
-        />
-        <NavItem
-          icon={<Activity className="w-5 h-5" />}
-          label="Live"
-          onClick={() => navigate('/disruption-live')}
-        />
-        <NavItem
-          icon={<FileText className="w-5 h-5" />}
-          label="Claims"
-          onClick={() => navigate('/claims-history')}
-        />
-        <NavItem
-          icon={<Settings className="w-5 h-5" />}
-          label="Policy"
-          onClick={() => navigate('/policy-management')}
-        />
-      </div>
-    </div>
-  );
-}
-
-function NavItem({
-  icon,
-  label,
-  active,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  active?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="relative flex flex-col items-center justify-center gap-1.5 py-3 transition-colors rounded-xl hover:bg-white/5"
-    >
-      {active && (
-         <motion.div 
-           layoutId="bottomNavIndicator"
-           className="absolute inset-0 bg-primary/10 rounded-xl"
-           initial={false}
-           transition={{ type: "spring", stiffness: 300, damping: 30 }}
-         />
-      )}
-      <div className={cn("relative z-10 transition-colors", active ? 'text-primary' : 'text-muted-foreground')}>
-        {icon}
-      </div>
-      <span className={cn("text-[10px] font-bold tracking-widest uppercase relative z-10 transition-colors", active ? 'text-primary' : 'text-muted-foreground')}>
-         {label}
-      </span>
-    </button>
-  );
-}
-

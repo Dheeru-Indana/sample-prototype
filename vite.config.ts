@@ -17,6 +17,22 @@ export default defineConfig({
     },
   },
 
+  server: {
+    proxy: {
+      // Forward /ml and /health requests to the FastAPI ML backend
+      '/ml': {
+        target: 'http://localhost:5001',
+        changeOrigin: true,
+        secure: false,
+      },
+      '/health': {
+        target: 'http://localhost:5001',
+        changeOrigin: true,
+        secure: false,
+      },
+    },
+  },
+
   // File types to support raw imports. Never add .css, .tsx, or .ts files to this.
   assetsInclude: ['**/*.svg', '**/*.csv'],
 })

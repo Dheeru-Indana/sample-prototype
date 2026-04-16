@@ -37,7 +37,8 @@ export default function PhoneInput() {
   
   const searchParams = new URLSearchParams(location.search);
   const modeParam = searchParams.get('mode');
-  const [isLoginMode, setIsLoginMode] = useState(modeParam === 'register' ? false : true);
+  const isRegisterPath = location.pathname.includes('/register') || modeParam === 'register';
+  const [isLoginMode, setIsLoginMode] = useState(!isRegisterPath);
   const [isWorking, setIsWorking] = useState(false);
 
   // Common Fields

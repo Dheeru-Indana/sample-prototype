@@ -68,6 +68,8 @@ export const router = createBrowserRouter([
       { index: true, Component: Welcome },
       
       // Onboarding Flow
+      { path: 'login', Component: PhoneInput },
+      { path: 'register', Component: PhoneInput },
       { path: 'onboarding/welcome', Component: Welcome },
       { path: 'onboarding/phone', Component: PhoneInput },
       { path: 'onboarding/details', Component: BasicDetails },
@@ -84,7 +86,7 @@ export const router = createBrowserRouter([
       { path: 'policy-document', Component: Protected(PolicyDocument) },
       { path: 'notifications', Component: Protected(Notifications) },
       { path: 'settings', Component: Protected(Settings) },
-      { path: 'app-settings', Component: Protected(AppSettings) },
+      { path: 'app-settings', Component: Loadable(AppSettings) },
       
       // Admin Dashboard
       { path: 'admin/login', Component: Loadable(AdminLogin) },

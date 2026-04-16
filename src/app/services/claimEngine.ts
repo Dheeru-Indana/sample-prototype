@@ -1,4 +1,6 @@
 import { TriggerEvent } from './triggerEngine';
+import { computeFraudScore, type FraudResult } from '../../services/fraud/fraudEngine';
+import { generateFraudSignals } from '../../services/fraud/fraudSignalGenerator';
 
 export interface ClaimPolicyData {
   policyId: string;
@@ -13,6 +15,7 @@ export interface ClaimOutput {
   fraudScore: number;
   fraudPassed: boolean;
   explanation: string;
+  fraudResult?: FraudResult; // Full AI-assisted fraud breakdown
 }
 
 export function processZeroTouchClaim(
@@ -32,24 +35,35 @@ export function processZeroTouchClaim(
     };
   }
 
-  // 2. Fraud Check (Simulated)
-  // fraud_score = random + heuristics
-  const baseFraudRandom = Math.random() * 0.4; // 0.0 to 0.4
-  let finalFraudScore = baseFraudRandom;
+  // 2. AI-Assisted Fraud Check (via fraudEngine)
+  // Generate signals based on the trigger context
+  // For normal claims we use 'clean' profile; the admin simulation
+  // can override this with 'suspicious' or 'fraudulent'
+  const signals = generateFraudSignals('clean', trigger.zone || 'default', new Date().getMonth() + 1);
+  const fraudResult = computeFraudScore(signals);
 
-  // Hardcode heuristics matching demo scenarios if triggered from Admin, but for normally let's just use random.
-  // We'll threshold at 0.5. Anything above is flagged for manual review.
-  const FRAUD_THRESHOLD = 0.5;
+  const fraudPassed = fraudResult.decision === 'pass';
+  const finalFraudScore = fraudResult.fraudScore / 100; // Normalize to 0-1 for backward compatibility
 
-  const fraudPassed = finalFraudScore < FRAUD_THRESHOLD;
+  if (fraudResult.decision === 'fail') {
+    return {
+      status: 'REJECTED',
+      payoutAmount: 0,
+      fraudScore: finalFraudScore,
+      fraudPassed: false,
+      explanation: fraudResult.explanation,
+      fraudResult,
+    };
+  }
 
-  if (!fraudPassed) {
+  if (fraudResult.decision === 'review') {
     return {
       status: 'FLAGGED',
       payoutAmount: 0,
       fraudScore: finalFraudScore,
       fraudPassed: false,
-      explanation: "Anomaly detected in telemetry data. Route to manual review."
+      explanation: fraudResult.explanation,
+      fraudResult,
     };
   }
 
@@ -65,6 +79,7 @@ export function processZeroTouchClaim(
     payoutAmount: Math.round(amount),
     fraudScore: finalFraudScore,
     fraudPassed: true,
-    explanation: `Zero-touch trigger approved via ${trigger.triggerType} oracle cascade. Directing ₹${Math.round(amount)} to worker UPI.`
+    explanation: `Zero-touch trigger approved via ${trigger.triggerType} oracle cascade. ${fraudResult.explanation} Directing ₹${Math.round(amount)} to worker UPI.`,
+    fraudResult,
   };
 }

@@ -32,67 +32,79 @@ export default function AdminLogin() {
         .single();
 
       if (profile?.role === 'admin') {
+        // Navigate directly; AdminProtectedRoute natively handles suspended clearance evaluations
         navigate('/admin/dashboard');
       } else {
         await supabase.auth.signOut();
         toast.error("Error", { description: "Access denied. Admin credentials required." });
+        setLoading(false);
       }
     } catch (err: any) {
       toast.error("Error", { description: err.message });
-    } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#0F172A] flex items-center justify-center p-4 selection:bg-indigo-500/30 font-sans relative">
+    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4 selection:bg-primary-container selection:text-white font-body relative overflow-hidden">
       
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary-container/10 via-background to-background pointer-events-none -z-10" />
+
       {/* Back Button */}
-      <div className="absolute top-0 left-0 pt-6 pl-6">
+      <div className="absolute top-0 left-0 pt-8 pl-8 z-10 hidden md:block">
         <button
           onClick={() => navigate('/')}
-          className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors text-sm"
+          className="flex items-center gap-2 text-on-surface-variant hover:text-white transition-colors text-sm font-bold uppercase tracking-widest"
         >
-          <ArrowLeft className="w-4 h-4" /> Back to Home
+          <ArrowLeft className="w-4 h-4" /> Go Back
         </button>
       </div>
 
-      <div className="max-w-md w-full bg-[#1E293B] border border-slate-800 p-8 rounded-3xl shadow-2xl">
-        <div className="flex justify-center mb-6">
-          <div className="w-16 h-16 bg-indigo-500/10 rounded-2xl flex items-center justify-center border border-indigo-500/20">
-            <Shield className="w-8 h-8 text-indigo-400" />
+      <div className="max-w-md w-full glass-panel border border-outline-variant/10 p-10 rounded-[2rem] shadow-2xl relative z-10">
+        <div className="flex justify-center mb-8">
+          <div className="w-20 h-20 bg-surface-container-high rounded-3xl flex items-center justify-center border border-outline-variant/20 shadow-inner liquid-glow text-primary-fixed">
+            <Shield className="w-10 h-10" />
           </div>
         </div>
-        <h1 className="text-2xl font-bold text-center text-slate-100 mb-2 tracking-tight">Admin Gateway</h1>
-        <p className="text-sm text-center text-slate-400 mb-8 font-medium">Restricted access portal</p>
+        <h1 className="text-3xl font-bold font-headline text-center text-white mb-2 tracking-tight">Admin Gateway</h1>
+        <p className="text-sm text-center text-on-surface-variant mb-10 font-medium">Restricted access oracle node</p>
         
-        <form onSubmit={handleLogin} className="space-y-4">
+        <form onSubmit={handleLogin} className="space-y-5">
           <div>
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 block">Email Address</label>
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-200 focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all placeholder:text-slate-600 font-medium" placeholder="admin@gigkavacham.com" />
+            <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-widest mb-1.5 block">Node Identity (Email)</label>
+            <input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="w-full bg-surface-container border border-outline-variant/10 rounded-xl px-4 py-3.5 text-sm text-white focus:ring-1 focus:ring-primary-fixed focus:border-primary-fixed focus:bg-surface-container-high outline-none transition-all placeholder:text-on-surface-variant/50 font-medium" placeholder="admin@gigkavacham.com" />
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5 block">Password</label>
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} required className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-200 focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all placeholder:text-slate-600 font-medium" placeholder="••••••••" />
+            <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-widest mb-1.5 block">Cryptographic Key</label>
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} required className="w-full bg-surface-container border border-outline-variant/10 rounded-xl px-4 py-3.5 text-sm text-white focus:ring-1 focus:ring-primary-fixed focus:border-primary-fixed focus:bg-surface-container-high outline-none transition-all placeholder:text-on-surface-variant/50 font-medium" placeholder="••••••••" />
           </div>
           
-          <button type="submit" disabled={loading} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl py-3.5 px-4 font-bold tracking-wide transition-colors flex items-center justify-center gap-2 mt-6">
-            {loading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <><span>Authenticate</span> <ArrowRight className="w-4 h-4" /></>}
+          <button type="submit" disabled={loading} className="w-full kinetic-button bg-primary-container hover:bg-primary text-white rounded-xl py-4 flex items-center justify-center gap-2 mt-8 shadow-lg transition-colors border border-primary-fixed">
+            {loading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <><span className="font-bold tracking-wide uppercase text-sm">Authenticate</span> <ArrowRight className="w-5 h-5" /></>}
           </button>
         </form>
 
-        <div className="mt-6 bg-slate-800 border border-slate-600 rounded-lg p-3 text-slate-400 text-sm">
-          <p className="font-bold mb-1 text-slate-300">Admin Access</p>
-          <p>Email: admin@gigkavacham.com</p>
-          <p>Password: gigadmin@2025</p>
-          <p className="mt-1 opacity-75">(For demo and evaluation purposes only)</p>
+        <div className="mt-8 bg-surface-container-lowest border border-outline-variant/10 rounded-xl p-4 text-on-surface-variant text-xs">
+          <p className="font-bold mb-2 text-white uppercase tracking-widest text-[10px]">Evaluation Credentials</p>
+          <div className="flex justify-between border-b border-outline-variant/5 pb-2 mb-2 font-mono">
+             <span>Identity</span>
+             <span className="text-white">admin@gigkavacham.com</span>
+          </div>
+          <div className="flex justify-between font-mono">
+             <span>Key</span>
+             <span className="text-white">gigadmin@2025</span>
+          </div>
         </div>
         
-        <div className="mt-8 flex items-center justify-center gap-2 text-xs text-slate-500 font-medium">
+        <div className="mt-10 flex items-center justify-center gap-2 border-t border-outline-variant/10 pt-6 text-[10px] uppercase font-bold tracking-widest text-on-surface-variant">
           <Lock className="w-3 h-3" />
-          <span>Secured by Supabase Auth</span>
+          <span>Secured by Supabase Ed25519</span>
         </div>
       </div>
+      
+      {/* Ambient background decoration */}
+      <div className="absolute top-0 right-0 w-96 h-96 bg-primary-container/10 rounded-full blur-[100px] pointer-events-none mix-blend-screen" />
+      <div className="absolute bottom-0 left-0 w-96 h-96 bg-secondary-container/5 rounded-full blur-[100px] pointer-events-none mix-blend-screen" />
     </div>
   );
 }

@@ -1,0 +1,29 @@
+{
+  "model": "BidirectionalLSTM_TwoHead",
+  "sequence_length": 6,
+  "dcs_mae": 15.47,
+  "dcs_r2": -0.0105,
+  "prob_mae": 0.2438,
+  "features": [
+    "rainfall_score",
+    "aqi_score",
+    "heat_score",
+    "order_drop_score",
+    "social_score",
+    "tier_enc",
+    "month_of_year",
+    "hour_of_day",
+    "day_of_week",
+    "is_monsoon",
+    "is_heat_season",
+    "prev_rainfall",
+    "prev_aqi",
+    "prev_heat",
+    "current_dcs",
+    "prev_dcs",
+    "dcs_trend",
+    "hist_avg_dcs"
+  ],
+  "architecture": "BiLSTM(64)+BiLSTM(32)+Dense(32)+2heads",
+  "prophet_trend": 54.96
+}

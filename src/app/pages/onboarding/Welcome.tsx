@@ -1,373 +1,696 @@
-import { useState, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { Button } from '../../components/ui/button';
-import { Shield, TrendingUp, Zap, Clock, CloudRain, Wind, AlertTriangle, CheckCircle2, ChevronRight, Activity, FileCheck, Search, Banknote, MapPin } from 'lucide-react';
-import { motion, useScroll, useTransform } from 'motion/react';
+import { motion, useInView, AnimatePresence } from 'motion/react';
+import { Sparkles, CheckCircle2, CloudRain, Clock, ShieldOff, Bike, ShoppingBag, HardHat, Home, Building2, Car } from 'lucide-react';
 import { cn } from '../../components/ui/utils';
-import { MOCK_CLAIMS, ADMIN_STATS } from '../../lib/mock-data';
+import { useDcs } from '../../../hooks/useDcs';
+import { useApp } from '../../context/AppContext';
+import { PLANS } from '../../../constants/plans';
 
 export default function Welcome() {
+  const [stage, setStage] = useState<"typing" | "settling" | "revealed">(() => {
+    return (window as any).__gig_intro_played ? "revealed" : "typing";
+  });
+
+  const handleTypingComplete = useCallback(() => {
+    (window as any).__gig_intro_played = true;
+    setStage("settling");
+    setTimeout(() => setStage("revealed"), 500);
+  }, []);
+
+  const isRevealed = stage === "revealed";
+
+  useEffect(() => {
+    if (!isRevealed) {
+      document.body.setAttribute("data-hero-typing", "true");
+    } else {
+      document.body.removeAttribute("data-hero-typing");
+    }
+    return () => { document.body.removeAttribute("data-hero-typing"); };
+  }, [isRevealed]);
+
   return (
-    <div className="min-h-screen bg-background font-sans text-foreground overflow-x-hidden selection:bg-primary/20">
-       <Navbar />
-       <main>
-          <HeroSection />
-          <ProblemSection />
-          <SolutionSection />
-          <HowItWorksSection />
-          <LiveSimulationSection />
-          <PricingSection />
-          <TrustSection />
-          <FinalCTASection />
-       </main>
+    <div className="font-body selection:bg-primary-container selection:text-white min-h-screen bg-background text-on-surface">
+      
+      <AnimatePresence>
+        {isRevealed && (
+          <motion.div
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, ease: "easeOut" }}
+          >
+            <Navbar />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <main className="relative w-full z-10 overflow-hidden">
+        <HeroSection stage={stage} onTypingComplete={handleTypingComplete} />
+        
+        <AnimatePresence>
+          {isRevealed && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 1, ease: "easeOut", staggerChildren: 0.2 }}
+              style={{ pointerEvents: isRevealed ? "auto" : "none" }}
+            >
+              <TheProblem />
+              <WhoWeProtect />
+              <ZeroTouchPipeline />
+              <HowItProtects />
+              <DemoSimulator />
+              <RealStatsBar />
+              <ProtectionPlans />
+              <Footer />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
     </div>
-  )
+  );
 }
 
 function Navbar() {
   const navigate = useNavigate();
-  return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-md border-b border-border/50">
-      <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-        <div className="flex items-center gap-2 cursor-pointer" onClick={() => navigate('/')}>
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-            <Shield className="w-5 h-5 text-primary-foreground" />
-          </div>
-          <span className="font-bold text-lg tracking-tight">GigKavacham</span>
-        </div>
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={() => navigate('/onboarding/phone?mode=login')} className="hidden sm:inline-flex">Login</Button>
-          <Button onClick={() => navigate('/onboarding/phone?mode=register')}>Get Protected</Button>
-        </div>
-      </div>
-    </header>
-  );
-}
 
-function HeroSection() {
-  const navigate = useNavigate();
-  return (
-    <section className="relative min-h-screen flex items-center justify-center pt-20 px-6 overflow-hidden">
-      <div className="absolute inset-0 bg-primary/5 pattern-dots pattern-primary/10 pattern-size-4 z-0"/>
-      <div className="relative z-10 max-w-5xl mx-auto text-center space-y-8">
-        <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-accent/10 border border-accent/20 text-accent font-medium text-sm">
-           <Zap className="w-4 h-4"/> India's 1st Parametric Insurance for Gig Workers
-        </motion.div>
-        <motion.h1 initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} transition={{ delay:0.1 }} className="text-5xl md:text-7xl font-bold tracking-tight text-primary leading-tight">
-          When rain stops work, <br/><span className="text-accent relative">income shouldn't stop.</span>
-        </motion.h1>
-        <motion.p initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} transition={{ delay:0.2 }} className="text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-          GigKavacham tracks live weather and disruptions in your delivery zone. When conditions cross the safety threshold, payouts are sent instantly to your UPI. 
-          <span className="block font-semibold mt-2 text-foreground">No claims. No questions. No wait.</span>
-        </motion.p>
-        <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} transition={{ delay:0.3 }} className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-6">
-           <Button onClick={() => navigate('/onboarding/phone?mode=register')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto shadow-lg shadow-primary/25">
-             Get Protected in 60s <ChevronRight className="ml-2 w-5 h-5"/>
-           </Button>
-           <Button variant="outline" onClick={() => navigate('/admin/login')} size="lg" className="h-14 px-8 text-lg w-full sm:w-auto bg-background/50 backdrop-blur-sm">
-             View Admin Demo
-           </Button>
-        </motion.div>
-      </div>
-
-      <motion.div animate={{ y:[0,-20,0] }} transition={{ repeat:Infinity, duration:4, ease:"easeInOut" }} className="absolute right-[10%] top-1/4 w-64 h-64 bg-accent/20 rounded-full blur-3xl pointer-events-none"/>
-      <motion.div animate={{ y:[0,30,0] }} transition={{ repeat:Infinity, duration:5, ease:"easeInOut" }} className="absolute left-[10%] bottom-1/4 w-80 h-80 bg-primary/10 rounded-full blur-3xl pointer-events-none"/>
-    </section>
-  )
-}
-
-function ProblemSection() {
-  return (
-    <section className="py-24 px-6 bg-muted/30">
-      <div className="max-w-6xl mx-auto">
-        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-5xl font-bold text-primary mb-6">The Old Way is Broken</h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">Traditional insurance wasn't built for the daily reality of gig work.</p>
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-8">
-          <motion.div initial={{ opacity:0, x:-20 }} whileInView={{ opacity:1, x:0 }} viewport={{ once:true }} className="bg-destructive/10 border border-destructive/20 rounded-3xl p-8 space-y-6 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-destructive/10 rounded-bl-full"/>
-            <h3 className="text-2xl font-semibold text-destructive">Traditional Insurance</h3>
-            <ul className="space-y-4">
-              <li className="flex items-center gap-3"><AlertTriangle className="text-destructive/70 w-5 h-5"/> Requires hours of manual claim filing</li>
-              <li className="flex items-center gap-3"><AlertTriangle className="text-destructive/70 w-5 h-5"/> Hidden exclusions and physical proofs</li>
-              <li className="flex items-center gap-3"><AlertTriangle className="text-destructive/70 w-5 h-5"/> Takes 30-90 days for settlement</li>
-              <li className="flex items-center gap-3"><AlertTriangle className="text-destructive/70 w-5 h-5"/> Demands high annual upfront premiums</li>
-            </ul>
-          </motion.div>
-
-          <motion.div initial={{ opacity:0, x:20 }} whileInView={{ opacity:1, x:0 }} viewport={{ once:true }} className="bg-accent/10 border border-accent/20 rounded-3xl p-8 space-y-6 relative overflow-hidden shadow-xl shadow-accent/5">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-accent/10 rounded-bl-full"/>
-            <h3 className="text-2xl font-semibold text-accent">GigKavacham</h3>
-            <ul className="space-y-4 font-medium">
-              <li className="flex items-center gap-3"><CheckCircle2 className="text-accent w-5 h-5"/> Zero touch. No claims to file ever.</li>
-              <li className="flex items-center gap-3"><CheckCircle2 className="text-accent w-5 h-5"/> Built purely on live weather/API data</li>
-              <li className="flex items-center gap-3"><CheckCircle2 className="text-accent w-5 h-5"/> Instant UPI transfer within 10 minutes</li>
-              <li className="flex items-center gap-3"><CheckCircle2 className="text-accent w-5 h-5"/> Bite-sized weekly auto-debit payments</li>
-            </ul>
-          </motion.div>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function SolutionSection() {
-  return (
-    <section className="py-24 px-6">
-      <div className="max-w-6xl mx-auto grid md:grid-cols-2 gap-16 items-center">
-        <motion.div initial={{ opacity:0, y:20 }} whileInView={{ opacity:1, y:0 }} viewport={{ once:true }} className="space-y-8">
-          <h2 className="text-4xl md:text-5xl font-bold text-primary leading-tight">Driven by Data.<br/>Powered by AI.</h2>
-          <p className="text-lg text-muted-foreground leading-relaxed">
-            We continuously monitor real-time environmental APIs (IMD, AQI boards) and platform indicators (Swiggy/Zomato down-detector). 
-            When conditions make it impossible or dangerous to work, our AI models declare a Disruption Condition. 
-          </p>
-          <div className="space-y-4">
-            <div className="flex bg-card border border-border rounded-xl p-4 gap-4 items-center shadow-sm">
-               <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center"><CloudRain className="text-primary w-6 h-6"/></div>
-               <div><p className="font-semibold text-lg">Live Rainfall Tracking</p><p className="text-sm text-muted-foreground">Thresholds adaptive per city tech grid</p></div>
-            </div>
-            <div className="flex bg-card border border-border rounded-xl p-4 gap-4 items-center shadow-sm">
-               <div className="w-12 h-12 rounded-full bg-warning/10 flex items-center justify-center"><Wind className="text-warning w-6 h-6"/></div>
-               <div><p className="font-semibold text-lg">AQI & Heatwave Alerts</p><p className="text-sm text-muted-foreground">Protecting health when alerts reach severe levels</p></div>
-            </div>
-          </div>
-        </motion.div>
-        <motion.div initial={{ opacity:0, scale:0.95 }} whileInView={{ opacity:1, scale:1 }} viewport={{ once:true }} className="relative h-full flex items-center justify-center">
-          {/* Abstract visual representation of a signal turning into money */}
-          <div className="w-full aspect-square max-w-md rounded-full border border-border/50 flex flex-col items-center justify-center relative bg-gradient-to-br from-card to-muted/20 shadow-2xl">
-            <div className="absolute inset-4 rounded-full border border-dashed border-primary/20 animate-spin-slow"/>
-            <div className="absolute inset-12 rounded-full border border-accent/20 animate-reverse-spin"/>
-            
-            <Activity className="w-16 h-16 text-primary mb-4 animate-pulse"/>
-            <div className="text-center">
-               <span className="text-3xl font-bold text-foreground">DCS Engine</span>
-               <p className="text-sm text-muted-foreground mt-1">Realtime Disruption Scoring</p>
-            </div>
-          </div>
-        </motion.div>
-      </div>
-    </section>
-  )
-}
-
-function HowItWorksSection() {
-  const steps = [
-    { title: "Trigger Activated", icon: <Activity className="w-6 h-6"/>, desc: "DCS Score exceeds 0.70 via verified Oracle data." },
-    { title: "Policy Check", icon: <FileCheck className="w-6 h-6"/>, desc: "AI verifies geo-fence and active policy parameters." },
-    { title: "Fraud Verification", icon: <Search className="w-6 h-6"/>, desc: "Cross-references GPS consistency and platform activity." },
-    { title: "Payout Released", icon: <Banknote className="w-6 h-6"/>, desc: "Coverage amount drops straight into your UPI ID." },
-  ];
-
-  return (
-    <section className="py-24 px-6 bg-primary text-primary-foreground relative overflow-hidden">
-      <div className="absolute inset-0 pattern-dots pattern-white/10 pattern-size-4"/>
-      <div className="max-w-6xl mx-auto relative z-10">
-        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-5xl font-bold mb-6 text-white">The Zero-Touch Pipeline</h2>
-          <p className="text-lg text-primary-foreground/80 max-w-2xl mx-auto">Watch how a disruption turns into a payout within seconds, completely automated.</p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
-          {steps.map((step, i) => (
-            <motion.div 
-              key={i}
-              initial={{ opacity:0, y:30 }}
-              whileInView={{ opacity:1, y:0 }}
-              viewport={{ once:true, margin:"-50px" }}
-              transition={{ delay: i * 0.2 }}
-              className="bg-white/10 backdrop-blur-md border border-white/20 p-6 rounded-2xl relative"
-            >
-              {i < 3 && <div className="hidden md:block absolute top-1/2 -right-6 w-4 h-0.5 bg-white/30"/>}
-              <div className="w-14 h-14 bg-white/20 rounded-xl flex items-center justify-center mb-6 shadow-inner text-white">
-                {step.icon}
-              </div>
-              <h3 className="text-xl font-semibold mb-2 text-white">Step {i+1}: {step.title}</h3>
-              <p className="text-sm text-primary-foreground/80 leading-relaxed">{step.desc}</p>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function LiveSimulationSection() {
-  const [dcs, setDcs] = useState(45);
-  const isTriggered = dcs >= 70;
-
-  return (
-    <section className="py-24 px-6">
-      <div className="max-w-4xl mx-auto text-center space-y-12">
-        <div>
-          <h2 className="text-3xl md:text-5xl font-bold text-primary mb-6">Experience the Simulation</h2>
-          <p className="text-lg text-muted-foreground">Adjust the environmental disruption below to see our engine react instantly.</p>
-        </div>
-
-        <div className="bg-card border border-border p-8 rounded-3xl shadow-xl">
-          <h3 className="text-2xl font-semibold mb-6">Disruption Condition Score (DCS)</h3>
-          
-          <div className="mb-12 relative">
-            <input 
-              type="range" 
-              min="0" max="100" 
-              value={dcs} 
-              onChange={(e) => setDcs(parseInt(e.target.value))}
-              className="w-full h-3 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
-            />
-            <div className="flex justify-between mt-2 text-sm text-muted-foreground font-medium">
-              <span>0 (Clear Sky)</span>
-              <span>50 (Moderate Risk)</span>
-              <span className="text-destructive">100 (Severe Disruption)</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className={cn("p-6 rounded-2xl border transition-colors", isTriggered ? "bg-destructive/10 border-destructive" : "bg-muted/50 border-border")}>
-              <p className="text-sm text-muted-foreground mb-1">Status</p>
-              <p className={cn("text-2xl font-bold", isTriggered ? "text-destructive" : "text-foreground")}>
-                {isTriggered ? "TRIGGER ACTIVATED" : "Monitoring Conditions"}
-              </p>
-            </div>
-            <div className={cn("p-6 rounded-2xl border transition-colors", isTriggered ? "bg-accent/10 border-accent origin-bottom" : "bg-muted/50 border-border opacity-50")}>
-               <p className="text-sm text-muted-foreground mb-1">Payout Action</p>
-               <p className={cn("text-2xl font-bold flex items-center justify-center gap-2", isTriggered ? "text-accent" : "text-foreground")}>
-                 {isTriggered ? <><CheckCircle2 className="w-6 h-6"/> ₹600 Released</> : "Standby..."}
-               </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function PricingSection() {
-  const [tier, setTier] = useState("Tier 1 (Metro)");
-  const [earnings, setEarnings] = useState("₹500 - ₹800");
-  const [premium, setPremium] = useState<number | null>(null);
-  const [benefit, setBenefit] = useState<number | null>(null);
-
-  const calculatePremium = () => {
-    let base = 75;
-    let multiplier = 1;
-    let cover = 3500;
-    
-    if (tier.includes("Tier 2")) { base -= 15; multiplier = 0.9; }
-    if (tier.includes("Tier 3")) { base -= 25; multiplier = 0.8; }
-    
-    if (earnings.includes("1200+")) { base += 20; cover += 2500; }
-    else if (earnings.includes("800 -")) { base += 10; cover += 1500; }
-
-    const finalPremium = Math.round((base - 5) * multiplier); // Simple safety discount minus 5
-    setPremium(finalPremium);
-    setBenefit(cover);
+  const scrollTo = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
-    <section className="py-24 px-6 bg-muted/30">
-      <div className="max-w-6xl mx-auto flex flex-col lg:flex-row gap-16 items-center">
-         <motion.div initial={{ opacity:0, x:-20 }} whileInView={{ opacity:1, x:0 }} viewport={{ once:true }} className="flex-1 space-y-6">
-           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary font-medium text-sm">
-             AI Premium Engine
-           </div>
-           <h2 className="text-4xl md:text-5xl font-bold text-primary leading-tight">Hyper-personalized Pricing.</h2>
-           <p className="text-lg text-muted-foreground">
-             Instead of rigid monthly costs, our AI calculates an affordable weekly premium tailored to your exact delivery tier and risk exposure.
-           </p>
-           <ul className="space-y-4 pt-4">
-             <li className="flex items-center gap-3"><MapPin className="text-primary w-5 h-5"/> City Tier discounting reduces cost for Tier 2/3 workers.</li>
-             <li className="flex items-center gap-3"><Shield className="text-primary w-5 h-5"/> GigKavacham Shield Score lowers premiums for safe activity.</li>
-           </ul>
-         </motion.div>
-
-         <motion.div initial={{ opacity:0, y:20 }} whileInView={{ opacity:1, y:0 }} viewport={{ once:true }} className="flex-1 w-full max-w-md bg-card border border-border rounded-3xl p-8 shadow-xl">
-           <h3 className="text-2xl font-semibold mb-6">Calculate Your Protection</h3>
-           
-           <div className="space-y-6 mb-8">
-             <div>
-               <label className="text-sm font-medium">City Tier</label>
-               <select value={tier} onChange={(e) => setTier(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1">
-                 <option>Tier 1 (Metro)</option>
-                 <option>Tier 2 (Emerging)</option>
-                 <option>Tier 3 (Suburban)</option>
-               </select>
-             </div>
-             <div>
-               <label className="text-sm font-medium">Declared Daily Earnings</label>
-               <select value={earnings} onChange={(e) => setEarnings(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1">
-                 <option>₹500 - ₹800</option>
-                 <option>₹800 - ₹1200</option>
-                 <option>₹1200+</option>
-               </select>
-             </div>
-             
-             <Button onClick={calculatePremium} className="w-full h-11 text-base">Check Now</Button>
-           </div>
-
-           {premium !== null && (
-             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-               <div className="p-6 bg-primary/5 rounded-[1.5rem] border border-primary/20 text-center">
-                  <p className="text-sm text-muted-foreground mb-1">Estimated Weekly Premium</p>
-                  <p className="text-4xl font-bold text-primary">₹{premium}</p>
-                  <p className="text-xs text-muted-foreground mt-2">Deducted automatically</p>
-               </div>
-               
-               <div className="p-4 bg-accent/5 rounded-2xl border border-accent/20 flex flex-col items-center justify-center">
-                  <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-1">Estimated Weekly Benefit</p>
-                  <p className="text-2xl font-bold text-accent tracking-tight">₹{benefit}</p>
-               </div>
-             </motion.div>
-           )}
-         </motion.div>
+    <nav className="fixed top-0 w-full flex justify-between items-center px-8 h-20 z-50 bg-background/80 backdrop-blur-3xl border-b border-outline-variant/10 shadow-[0_10_40px_rgba(91,95,255,0.05)]">
+      <div className="text-2xl font-bold tracking-tighter text-primary-fixed font-headline cursor-pointer" onClick={() => navigate('/')}>
+        GigKavacham
       </div>
-    </section>
-  )
+      <div className="hidden md:flex space-x-10 items-center">
+        <button onClick={() => scrollTo('architecture')} className="font-headline font-medium tracking-tight text-on-surface-variant hover:text-white transition-colors duration-300">Architecture</button>
+        <button onClick={() => scrollTo('protection')} className="font-headline font-medium tracking-tight text-on-surface-variant hover:text-white transition-colors duration-300">Protection Layer</button>
+        <button onClick={() => scrollTo('who-we-protect')} className="font-headline font-medium tracking-tight text-on-surface-variant hover:text-white transition-colors duration-300">Core Benefits</button>
+        <button onClick={() => scrollTo('simulate')} className="font-headline font-medium tracking-tight text-on-surface-variant hover:text-white transition-colors duration-300">Network Telemetry</button>
+      </div>
+      <div className="flex items-center space-x-6">
+        <button onClick={() => navigate('/login')} className="font-bold text-sm tracking-wide text-on-surface-variant hover:text-white transition-colors">
+          Log in
+        </button>
+        <button onClick={() => navigate('/register')} className="kinetic-button px-6 py-2.5 rounded-full bg-gradient-to-r from-primary-container to-secondary-container text-white font-semibold text-sm shadow-[0_5px_20px_rgba(91,95,255,0.3)] hover:scale-105 transition-transform">
+          Secure My Income
+        </button>
+      </div>
+    </nav>
+  );
 }
 
-function TrustSection() {
+function HeroSection({ stage, onTypingComplete }: { stage: string, onTypingComplete: () => void }) {
+  const navigate = useNavigate();
+  const [charIndex, setCharIndex] = useState(() => {
+    return (window as any).__gig_intro_played ? 9999 : 0;
+  });
+
+  const targetText = "When disruption happens,\nincome shouldn't stop.";
+  const isTypingComplete = charIndex >= targetText.length;
+  const isRevealed = stage === "revealed" || isTypingComplete;
+
+  useEffect(() => {
+    if ((window as any).__gig_intro_played) {
+      setCharIndex(targetText.length);
+      onTypingComplete();
+      return;
+    }
+
+    if (isTypingComplete) {
+      onTypingComplete();
+      return;
+    }
+
+    const typeChar = () => {
+      setCharIndex((prev) => {
+        const next = prev + 1;
+        if (next >= targetText.length) {
+          (window as any).__gig_intro_played = true;
+          onTypingComplete();
+        }
+        return next;
+      });
+    };
+
+    const delay = targetText.charAt(charIndex) === '\n' ? 300 : 50;
+    const timer = setTimeout(typeChar, charIndex === 0 ? 300 : delay);
+    return () => clearTimeout(timer);
+  }, [charIndex, isTypingComplete, onTypingComplete]);
+
+  const typed = targetText.slice(0, charIndex);
+  const untyped = targetText.slice(charIndex);
+
   return (
-    <section className="py-24 px-6 border-t border-border">
-      <div className="max-w-4xl mx-auto text-center space-y-8">
-        <h2 className="text-3xl md:text-5xl font-bold text-primary">Built on Absolute Integrity.</h2>
-        <p className="text-lg text-muted-foreground">
-          We process over ₹{(ADMIN_STATS.totalPayouts / 100000).toFixed(1)}L in fast settlements with a 100% fraud-free architecture.
-          Our decentralized risk verifiers use government datasets (IMD, CPCB) ensuring zero bias.
-        </p>
+    <section className="relative min-h-screen pt-32 pb-20 px-8 flex items-center justify-center text-center">
+      <div className="relative z-10 w-full max-w-5xl mx-auto flex flex-col items-center">
         
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8">
-          <div className="p-6 bg-card border border-border rounded-2xl">
-            <h4 className="text-3xl font-bold text-accent mb-2">12k+</h4>
-            <p className="text-sm font-medium">Active Partners</p>
+        <div className="h-12 mb-6 flex items-end justify-center w-full">
+          <AnimatePresence>
+            {isRevealed && (
+              <motion.div
+                 initial={{ opacity: 0, y: 10 }}
+                 animate={{ opacity: 1, y: 0 }}
+                 transition={{ duration: 0.8, delay: 0.2 }}
+                 className="inline-flex items-center space-x-2 px-4 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/10 shadow-sm h-8"
+              >
+                <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Live Protection Shield Active</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <h1 className="font-headline text-5xl md:text-7xl font-extrabold tracking-tight text-white leading-[1.1] whitespace-pre-wrap text-center flex flex-col items-center justify-center">
+          <div className="relative">
+            <span className="opacity-100">{typed}</span>
+            {!isTypingComplete && (
+               <span 
+                 className="inline-block align-baseline font-mono ml-[2px] w-0 overflow-visible leading-[1em] -translate-y-[2px]" 
+                 style={{ animation: "twBlink 1s step-start infinite" }}
+               >
+                 |
+               </span>
+            )}
+            <span className="opacity-0">{untyped}</span>
+            <style>{`@keyframes twBlink { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }`}</style>
           </div>
-          <div className="p-6 bg-card border border-border rounded-2xl">
-            <h4 className="text-3xl font-bold text-accent mb-2">~10m</h4>
-            <p className="text-sm font-medium">Avg Settlement Time</p>
-          </div>
-          <div className="p-6 bg-card border border-border rounded-2xl">
-            <h4 className="text-3xl font-bold text-accent mb-2">99.9%</h4>
-            <p className="text-sm font-medium">Uptime Verification</p>
-          </div>
+        </h1>
+        
+        <div className="h-48 mt-10 w-full flex flex-col items-center">
+          <AnimatePresence>
+            {isRevealed && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.8, ease: "easeOut", delay: 0.2 }}
+                className="flex flex-col items-center w-full"
+              >
+                <p className="max-w-2xl mx-auto text-lg md:text-xl text-on-surface-variant leading-relaxed opacity-90 mb-8 w-full">
+                  Autonomous financial security engineered for the modern gig economy. 
+                  Instant liquidity triggers mapped to macroeconomic disruptions—before they impact your cash flow.
+                </p>
+
+                <div className="flex flex-col md:flex-row items-center justify-center space-y-4 md:space-y-0 md:space-x-6 w-full">
+                  <button onClick={() => navigate('/register')} className="kinetic-button px-10 py-4 rounded-full bg-gradient-to-r from-primary-container to-secondary-container text-white font-semibold text-lg shadow-[0_10px_40px_rgba(91,95,255,0.4)] hover:scale-105 transition-transform">
+                    Secure My Flow
+                  </button>
+                  <button onClick={() => navigate('/admin/login')} className="kinetic-button px-10 py-4 rounded-full glass-card border border-outline-variant/20 text-white font-semibold text-lg hover:bg-surface-container transition-colors">
+                    View Admin Portal
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
+
+      <AnimatePresence>
+         {isRevealed && (
+           <motion.div
+             initial={{ opacity: 0 }}
+             animate={{ opacity: 1 }}
+             transition={{ duration: 2 }}
+             className="absolute -z-10 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-primary-container/15 rounded-full blur-[150px] pointer-events-none mix-blend-screen" 
+           />
+         )}
+      </AnimatePresence>
     </section>
-  )
+  );
 }
 
-function FinalCTASection() {
-  const navigate = useNavigate();
+function RevealWrapper({ children, className = "", id }: { children: React.ReactNode, className?: string, id?: string }) {
+  const ref = useRef(null);
+  const isInView = useInView(ref, { once: true, amount: 0.2 });
+
   return (
-    <section className="py-32 px-6 bg-primary text-primary-foreground text-center relative overflow-hidden">
-      <div className="absolute inset-0 pattern-dots pattern-white/10 pattern-size-4"/>
-      <div className="relative z-10 max-w-3xl mx-auto space-y-8">
-         <h2 className="text-4xl md:text-6xl font-bold text-white">Stop taking weather risks alone.</h2>
-         <p className="text-xl text-primary-foreground/80">Join thousands of smart gig workers today and secure your weekly earnings instantly.</p>
-         <Button onClick={() => navigate('/onboarding/phone')} size="lg" className="h-16 px-12 text-xl bg-white text-primary hover:bg-white/90">
-           Start Your Protection Now
-         </Button>
-      </div>
-    </section>
-  )
+    <motion.div
+      id={id}
+      ref={ref}
+      initial={{ opacity: 0, y: 50 }}
+      animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 50 }}
+      transition={{ duration: 0.8, ease: [0.25, 0.1, 0.25, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
 }
 
+function TheProblem() {
+  return (
+    <RevealWrapper className="py-32 px-8 max-w-7xl mx-auto relative z-10 border-t border-outline-variant/5">
+      <div className="mb-16 text-center">
+        <p className="text-xs font-label uppercase tracking-widest text-primary-fixed mb-4">The Problem We Solve</p>
+        <h2 className="font-headline text-4xl md:text-5xl font-bold mb-4 text-white tracking-tight max-w-3xl mx-auto">
+          12 million gig workers lose income every monsoon. None of them have insurance that pays fast enough.
+        </h2>
+      </div>
+      
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
+        <div className="glass-card p-8 rounded-3xl border border-outline-variant/10 shadow-xl flex flex-col items-center text-center">
+          <div className="w-14 h-14 rounded-2xl bg-surface-container-high border border-outline-variant/20 flex items-center justify-center mb-6 text-primary-fixed">
+            <CloudRain className="w-6 h-6" />
+          </div>
+          <p className="font-mono text-4xl font-black text-white mix-blend-plus-lighter mb-2">₹3,200</p>
+          <h3 className="font-bold text-white tracking-tight">Average monsoon income loss</h3>
+          <p className="text-sm text-on-surface-variant mt-1">Per delivery partner per season</p>
+        </div>
+        
+        <div className="glass-card p-8 rounded-3xl border border-outline-variant/10 shadow-xl flex flex-col items-center text-center">
+          <div className="w-14 h-14 rounded-2xl bg-surface-container-high border border-outline-variant/20 flex items-center justify-center mb-6 text-primary-fixed">
+            <Clock className="w-6 h-6" />
+          </div>
+          <p className="font-mono text-4xl font-black text-white mix-blend-plus-lighter mb-2">14 days</p>
+          <h3 className="font-bold text-white tracking-tight">Traditional claim wait time</h3>
+          <p className="text-sm text-on-surface-variant mt-1">While bills pile up</p>
+        </div>
+        
+        <div className="glass-card p-8 rounded-3xl border border-outline-variant/10 shadow-xl flex flex-col items-center text-center">
+          <div className="w-14 h-14 rounded-2xl bg-surface-container-high border border-outline-variant/20 flex items-center justify-center mb-6 text-primary-fixed">
+            <ShieldOff className="w-6 h-6" />
+          </div>
+          <p className="font-mono text-4xl font-black text-white mix-blend-plus-lighter mb-2">0</p>
+          <h3 className="font-bold text-white tracking-tight">Existing products that pay instantly</h3>
+          <p className="text-sm text-on-surface-variant mt-1">Until GigKavacham</p>
+        </div>
+      </div>
+
+      <div className="max-w-2xl mx-auto p-8 rounded-3xl bg-surface-container-low border-l-4 border-primary-fixed">
+        <p className="text-lg italic text-slate-400 leading-relaxed mb-4">
+          "I lose Rs 3,200 every monsoon season. I have no savings, no insurance, and no one to call. The rain does not care about my EMIs."
+        </p>
+        <p className="text-sm font-bold text-white">— Ravi, Swiggy delivery partner, Chennai</p>
+      </div>
+    </RevealWrapper>
+  );
+}
+
+function WhoWeProtect() {
+  const workers = [
+    { title: "Delivery Partner", icon: Bike, desc: "Zomato, Swiggy, Blinkit riders facing monsoon and AQI disruptions" },
+    { title: "Grocery Rider", icon: ShoppingBag, desc: "Quick commerce workers in Tier 2 and Tier 3 cities" },
+    { title: "Factory Worker", icon: HardHat, desc: "Daily wage workers facing heat stress and social disruption events" },
+    { title: "Domestic Worker", icon: Home, desc: "Household workers affected by waterlogging and curfews" },
+    { title: "Construction Worker", icon: Building2, desc: "High-risk workers in zones with extreme heat and rainfall events" },
+    { title: "Gig Driver", icon: Car, desc: "Cab and auto drivers facing demand collapse during disruptions" },
+  ];
+
+  return (
+    <RevealWrapper id="who-we-protect" className="py-32 px-8 max-w-7xl mx-auto relative z-10 border-t border-outline-variant/5">
+      <div className="mb-16 text-center">
+        <p className="text-xs font-label uppercase tracking-widest text-primary-fixed mb-4">Who We Protect</p>
+        <h2 className="font-headline text-4xl md:text-5xl font-bold mb-4 text-white tracking-tight">Built for every kind of gig worker</h2>
+      </div>
+      
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {workers.map((worker, i) => {
+          const Icon = worker.icon;
+          return (
+            <motion.div 
+              key={i}
+              whileHover={{ y: -5 }}
+              className="glass-card p-8 rounded-3xl border border-outline-variant/10 shadow-xl bg-surface-container-lowest"
+            >
+              <Icon className="w-8 h-8 text-primary-fixed mb-6" />
+              <h3 className="font-bold text-white text-xl mb-3">{worker.title}</h3>
+              <p className="text-sm text-slate-400 leading-relaxed">{worker.desc}</p>
+            </motion.div>
+          );
+        })}
+      </div>
+    </RevealWrapper>
+  );
+}
+
+function ZeroTouchPipeline() {
+  const steps = [
+    { title: "Signal Monitoring", icon: "radar", desc: "GigKavacham tracks rainfall, AQI, heat stress, order volume, and social disruption in your zone every 30 minutes." },
+    { title: "DCS Threshold Trigger", icon: "verified_user", desc: "When the Disruption Composite Score crosses 70 in your zone, your active policy is verified automatically. No action needed from you." },
+    { title: "Fraud Verification", icon: "shield_person", desc: "Every claim is checked for GPS zone consistency, platform activity alignment, and claim pattern anomalies before payout is released." },
+    { title: "UPI Payout", icon: "account_balance_wallet", desc: "Verified payouts are sent directly to your registered UPI ID within 5 minutes. No bank visit. No paperwork. No waiting." }
+  ];
+
+  return (
+    <RevealWrapper id="architecture" className="py-32 px-8 max-w-7xl mx-auto relative z-10 border-t border-outline-variant/5">
+      <div className="mb-16 text-center md:text-left">
+        <h2 className="font-headline text-4xl md:text-5xl font-bold mb-4 text-white tracking-tight">The Zero-Touch Pipeline</h2>
+        <p className="text-on-surface-variant max-w-2xl text-lg md:text-xl">No forms. No waiting. No manual review. When disruption hits your zone, GigKavacham pays you automatically — before you even know to ask.</p>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        {steps.map((step, i) => (
+          <motion.div 
+            key={i} 
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.3 }}
+            transition={{ delay: i * 0.1, duration: 0.6 }}
+            className="glass-card p-8 rounded-3xl border border-outline-variant/10 group hover:border-primary-container/40 transition-all duration-500 shadow-xl"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-surface-container-high border border-outline-variant/20 flex items-center justify-center mb-8 text-primary-fixed group-hover:scale-110 transition-transform duration-500 shadow-inner">
+              <span className="material-symbols-outlined text-[24px]">{step.icon}</span>
+            </div>
+            <h3 className="font-headline text-xl font-bold mb-3 text-white tracking-tight group-hover:text-primary-fixed transition-colors">{step.title}</h3>
+            <p className="text-sm text-on-surface-variant leading-relaxed font-medium">{step.desc}</p>
+          </motion.div>
+        ))}
+      </div>
+    </RevealWrapper>
+  );
+}
+
+function HowItProtects() {
+  const { userData } = useApp();
+  const { dcsOutput } = useDcs(userData?.city_tier || 'Tier 1');
+  const dcs = dcsOutput?.currentDcs ?? 35;
+  const dcsRatio = (dcs / 100).toFixed(2);
+  const isRed = dcs >= 70;
+  const isAmber = dcs >= 50 && dcs < 70;
+  
+  const statusColor = isRed ? "text-error" : isAmber ? "text-warning" : "text-emerald-400";
+  const statusBg = isRed ? "border-error/50" : isAmber ? "border-warning/50" : "border-emerald-500/50";
+  const glowBg = isRed ? "bg-error/10" : isAmber ? "bg-warning/10" : "bg-emerald-500/10";
+  const nodeName = userData?.city ? userData.city.toUpperCase() : "ZONE MONITOR";
+
+  return (
+    <RevealWrapper className="py-32 px-8 bg-surface-container-lowest/50 relative z-10 border-y border-outline-variant/5">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-20 items-center">
+        <div className="space-y-8">
+          <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-primary-container/10 border border-primary-container/20 shadow-[0_0_20px_rgba(91,95,255,0.1)]">
+            <Sparkles className="w-4 h-4 text-primary-fixed" />
+            <span className="text-[10px] font-bold uppercase tracking-widest text-primary-fixed">Intelligence Engine</span>
+          </div>
+          <h2 className="font-headline text-5xl md:text-6xl font-extrabold tracking-tighter leading-[1.1] text-white">
+            How GigKavacham <br/><span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-fixed to-secondary-fixed">Protects You</span>
+          </h2>
+          <p className="text-lg text-on-surface-variant leading-relaxed">
+            GigKavacham monitors five real disruption signals in your registered delivery zone. When conditions become dangerous for gig workers, your payout triggers automatically — whether you are working or not.
+          </p>
+          <ul className="space-y-4 pt-4">
+            <li className="flex items-start space-x-4">
+               <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+               </div>
+               <div>
+                 <span className="text-white font-bold tracking-tight block">Zero-touch claims</span>
+                 <span className="text-sm text-on-surface-variant mt-1 block">No form submission required. Your policy and zone do the work.</span>
+               </div>
+            </li>
+            <li className="flex items-start space-x-4">
+               <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+               </div>
+               <div>
+                 <span className="text-white font-bold tracking-tight block">Covers real disruptions</span>
+                 <span className="text-sm text-on-surface-variant mt-1 block">Monsoon rainfall, AQI spikes, extreme heat, order demand drops, and social disruptions like curfews.</span>
+               </div>
+            </li>
+          </ul>
+        </div>
+        
+        <div className="relative">
+          <div className="glass-panel p-10 rounded-[2rem] shadow-2xl relative overflow-hidden group hover:border-primary-container/30 transition-colors duration-700 h-[500px] flex flex-col justify-between">
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="text-xs font-label uppercase tracking-widest text-on-surface-variant mb-1">YOUR ZONE RISK</p>
+                <h4 className={cn("font-headline text-2xl font-bold", statusColor)}>{dcsOutput?.riskLabel || "Green Status"}</h4>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] font-mono text-on-surface-variant uppercase bg-surface-container px-2 py-1 rounded inline-block">{nodeName}</p>
+                <p className={cn("text-[10px] font-mono uppercase mt-2 font-bold tracking-widest", statusColor)}>DCS: {dcs}</p>
+              </div>
+            </div>
+            
+            <div className="relative h-64 flex items-center justify-center group-hover:scale-105 transition-transform duration-[2s]">
+              <div className="absolute inset-0 border-[16px] border-surface-container rounded-full opacity-30"></div>
+              <div className={cn("absolute inset-0 border-[16px] rounded-full blur-[10px]", statusBg)}></div>
+              <div className={cn("absolute inset-0 border-[16px] rounded-full", isRed ? "border-error" : isAmber ? "border-warning" : "border-emerald-500")} style={{ clipPath: "polygon(0 0, 85% 0, 85% 100%, 0% 100%)" }}></div>
+              <div className="text-center z-10 p-8 rounded-full bg-surface-container-lowest/50 backdrop-blur-md border border-outline-variant/10 shadow-2xl">
+                <span className="font-mono text-6xl font-black text-white mix-blend-screen drop-shadow-lg">{dcsRatio}</span>
+                <p className="text-[10px] uppercase tracking-widest text-on-surface-variant font-bold mt-2">DISRUPTION SCORE</p>
+              </div>
+            </div>
+          </div>
+          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full blur-[100px] pointer-events-none mix-blend-plus-lighter", glowBg)}></div>
+        </div>
+      </div>
+    </RevealWrapper>
+  );
+}
+
+function DemoSimulator() {
+  const [anomaly, setAnomaly] = useState(false);
+  const [pipelineState, setPipelineState] = useState<"standby"|"trigger"|"payout">("standby");
+
+  const handleSimulate = () => {
+    if (anomaly) {
+      setAnomaly(false);
+      setPipelineState("standby");
+      return;
+    }
+    
+    setAnomaly(true);
+    setPipelineState("trigger");
+    
+    setTimeout(() => {
+      setPipelineState("payout");
+    }, 2000);
+    
+    setTimeout(() => {
+      setAnomaly(false);
+      setPipelineState("standby");
+    }, 7000);
+  };
+
+  return (
+    <RevealWrapper id="simulate" className="py-24 px-8 max-w-7xl mx-auto relative z-10 flex flex-col items-center">
+      <div className="text-center mb-12">
+        <h2 className="font-headline text-3xl md:text-4xl font-bold mb-4 text-white">Simulate Protection</h2>
+        <p className="text-on-surface-variant max-w-lg mx-auto">See the zero-touch pipeline in action. Click Inject Anomaly to simulate a rainfall disruption event and watch the automated claim process run.</p>
+      </div>
+
+      <div className="glass-panel w-full max-w-4xl p-8 rounded-[2rem] border border-outline-variant/10 shadow-2xl relative overflow-hidden flex flex-col md:flex-row gap-8 items-center justify-between">
+        <div className="absolute inset-0 bg-gradient-to-r from-primary-container/5 to-transparent pointer-events-none" />
+        
+        <div className="flex-1 space-y-4 z-10 w-full">
+           <div className="flex items-center justify-between p-4 bg-surface-container rounded-2xl border border-outline-variant/10">
+              <div className="flex items-center gap-4">
+                 <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-white">water_drop</span>
+                 </div>
+                 <div>
+                   <p className="text-sm font-bold text-white">Rainfall Intensity</p>
+                   <p className="text-[10px] text-on-surface-variant font-mono">{anomaly ? '48mm/h CRITICAL' : '2mm/h NORMAL'}</p>
+                 </div>
+              </div>
+              <div className="w-24 h-2 bg-surface-container-high rounded-full overflow-hidden">
+                <motion.div animate={{ width: anomaly ? '95%' : '15%', backgroundColor: anomaly ? '#EF4444' : '#10B981' }} transition={{ duration: 1 }} className="h-full rounded-full" />
+              </div>
+           </div>
+
+           <div className="flex items-center justify-between p-4 bg-surface-container rounded-2xl border border-outline-variant/10">
+              <div className="flex items-center gap-4">
+                 <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-white">air</span>
+                 </div>
+                 <div>
+                   <p className="text-sm font-bold text-white">Air Quality Index</p>
+                   <p className="text-[10px] text-on-surface-variant font-mono">{anomaly ? '210 HAZARDOUS' : '85 MODERATE'}</p>
+                 </div>
+              </div>
+              <div className="w-24 h-2 bg-surface-container-high rounded-full overflow-hidden">
+                <motion.div animate={{ width: anomaly ? '85%' : '35%', backgroundColor: anomaly ? '#EF4444' : '#F59E0B' }} transition={{ duration: 1 }} className="h-full rounded-full" />
+              </div>
+           </div>
+
+           <div className="flex items-center justify-between p-4 bg-surface-container rounded-2xl border border-outline-variant/10">
+              <div className="flex items-center gap-4">
+                 <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-white">trending_down</span>
+                 </div>
+                 <div>
+                   <p className="text-sm font-bold text-white">Order Volume</p>
+                   <p className="text-[10px] text-on-surface-variant font-mono">{anomaly ? '23 COLLAPSED' : '200 OK'}</p>
+                 </div>
+              </div>
+              <div className="w-24 h-2 bg-surface-container-high rounded-full overflow-hidden flex justify-end">
+                <motion.div animate={{ width: anomaly ? '15%' : '100%', backgroundColor: anomaly ? '#EF4444' : '#10B981' }} transition={{ duration: 1 }} className="h-full rounded-full" />
+              </div>
+           </div>
+        </div>
+
+        <div className="flex flex-col items-center justify-center z-10 py-6 md:px-8 border-y md:border-y-0 md:border-x border-outline-variant/10 w-full md:w-auto">
+           <button 
+             onClick={handleSimulate}
+             className={cn("kinetic-button px-8 py-4 rounded-full font-bold shadow-lg transition-colors border whitespace-nowrap", anomaly ? "bg-background border-error text-error hover:bg-error/10" : "bg-primary-container text-white border-primary-fixed hover:bg-primary")}
+           >
+             {anomaly ? "Reset Simulator" : "Inject Anomaly"}
+           </button>
+        </div>
+
+        <div className="flex-1 flex flex-col justify-center w-full z-10">
+           <div className={cn("p-6 rounded-2xl border transition-colors duration-1000", pipelineState === 'payout' ? "bg-emerald-500/10 border-emerald-500/30" : pipelineState === 'trigger' ? "bg-error/10 border-error/30" : "bg-surface-container border-outline-variant/10")}>
+             <h4 className="text-[10px] uppercase font-bold tracking-widest text-on-surface-variant mb-2">Resolution Core</h4>
+             <div className="flex flex-col gap-1 mb-4 h-[60px] justify-center">
+               <span className={cn("text-2xl font-black font-headline tracking-tighter transition-colors uppercase", 
+                 pipelineState === 'payout' ? "text-emerald-400" : pipelineState === 'trigger' ? "text-error" : "text-emerald-400"
+               )}>
+                 {pipelineState === 'payout' ? "PAYOUT RELEASED" : pipelineState === 'trigger' ? "TRIGGER ACTIVE" : "STANDBY"}
+               </span>
+             </div>
+             <p className="text-sm text-on-surface-variant min-h-[60px]">
+               {pipelineState === 'payout' ? "₹1,200 credited to worker UPI. Settlement time: 4 minutes." : 
+                pipelineState === 'trigger' ? "DCS crossed 70. Policy verified. Fraud check passed. UPI payout initiating now." : 
+                "Awaiting anomaly trigger. Monitoring environment feeds asynchronously."}
+             </p>
+           </div>
+        </div>
+      </div>
+    </RevealWrapper>
+  );
+}
+
+function RealStatsBar() {
+  return (
+    <RevealWrapper className="py-20 px-8 border-t border-outline-variant/5 relative z-10 text-white bg-surface-container-lowest">
+      <div className="mb-8 text-center text-slate-500 text-sm">Built for India's 12 million gig workers</div>
+      <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-12 text-center md:text-left">
+        <div className="flex-1">
+          <p className="font-mono text-3xl font-black text-white mix-blend-plus-lighter drop-shadow-sm">₹49</p>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mt-1.5">Starting weekly premium</p>
+          <p className="text-xs text-slate-500 mt-1">Less than a cup of tea per day</p>
+        </div>
+        <div className="flex-1">
+          <p className="font-mono text-3xl font-black text-white mix-blend-plus-lighter drop-shadow-sm">&lt; 5 min</p>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mt-1.5">Payout timeline</p>
+          <p className="text-xs text-slate-500 mt-1">From trigger to UPI credit</p>
+        </div>
+        <div className="flex-1">
+          <p className="font-mono text-3xl font-black text-white mix-blend-plus-lighter drop-shadow-sm">₹2,00,000</p>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mt-1.5">Maximum coverage</p>
+          <p className="text-xs text-slate-500 mt-1">Shield Max plan</p>
+        </div>
+        <div className="flex-1">
+          <p className="font-mono text-3xl font-black text-white mix-blend-plus-lighter drop-shadow-sm">5 signals</p>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mt-1.5">Disruption monitoring</p>
+          <p className="text-xs text-slate-500 mt-1">Rainfall, AQI, Heat, Orders, Social</p>
+        </div>
+      </div>
+    </RevealWrapper>
+  );
+}
+
+function ProtectionPlans() {
+  const navigate = useNavigate();
+
+  return (
+    <RevealWrapper id="protection" className="py-32 px-8 max-w-7xl mx-auto relative z-10 border-t border-outline-variant/5">
+      <div className="mb-16 text-center">
+        <p className="text-xs font-label uppercase tracking-widest text-primary-fixed mb-4">Protection Plans</p>
+        <h2 className="font-headline text-4xl md:text-5xl font-bold mb-4 text-white tracking-tight">Weekly protection starting at ₹49</h2>
+        <p className="text-on-surface-variant max-w-2xl mx-auto text-lg">Pay per week. Cancel anytime. Payout triggers automatically when your zone is disrupted.</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        
+        {/* Shield Lite */}
+        <div className="glass-card p-8 rounded-[2rem] border border-outline-variant/10 flex flex-col relative">
+          <h3 className="font-bold text-white text-2xl mb-1 mt-4">{PLANS[0].name}</h3>
+          <div className="flex items-baseline gap-1 mb-4">
+            <span className="text-4xl font-black text-primary-fixed font-mono tracking-tighter">₹{PLANS[0].weeklyPremium}</span>
+            <span className="text-on-surface-variant text-sm font-medium">/week</span>
+          </div>
+          <p className="text-xs text-slate-400 mb-6 font-mono">₹7/day</p>
+          <div className="text-sm text-on-surface-variant mb-6 font-medium">
+            Coverage up to <span className="font-bold text-white font-mono mix-blend-plus-lighter">₹{PLANS[0].coverage.toLocaleString('en-IN')}</span>
+          </div>
+          <p className="text-xs text-slate-400 mb-6 font-medium bg-surface-container-high py-2 px-3 rounded-lg inline-block self-start">Payout cap: ₹{PLANS[0].weeklyPayoutCap.toLocaleString('en-IN')}/week</p>
+          <ul className="space-y-4 border-t border-outline-variant/10 pt-6 mb-8 flex-1">
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Rainfall disruption cover</li>
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />AQI spike cover</li>
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Weekly income protection</li>
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />UPI payout within 2 hours</li>
+          </ul>
+          <button onClick={() => navigate('/register')} className="w-full kinetic-button px-6 py-4 rounded-xl border border-outline-variant/20 text-white font-bold hover:bg-surface-container hover:text-primary-fixed transition-colors">
+            Get Shield Lite
+          </button>
+        </div>
+
+        {/* Shield Plus */}
+        <div className="glass-card p-8 rounded-[2rem] border border-primary-fixed/50 flex flex-col relative scale-[1.02] shadow-[0_0_40px_rgba(91,95,255,0.15)] bg-surface-container-lowest/50">
+          <div className="absolute top-0 inset-x-0 bg-primary-container text-white text-xs font-bold uppercase tracking-widest py-1.5 text-center rounded-t-[2rem]">Most Popular</div>
+          <h3 className="font-bold text-white text-2xl mb-1 mt-6">{PLANS[1].name}</h3>
+          <div className="flex items-baseline gap-1 mb-4">
+            <span className="text-4xl font-black text-primary-fixed font-mono tracking-tighter">₹{PLANS[1].weeklyPremium}</span>
+            <span className="text-on-surface-variant text-sm font-medium">/week</span>
+          </div>
+          <p className="text-xs text-slate-400 mb-6 font-mono">₹14/day</p>
+          <div className="text-sm text-on-surface-variant mb-6 font-medium">
+            Coverage up to <span className="font-bold text-white font-mono mix-blend-plus-lighter">₹{PLANS[1].coverage.toLocaleString('en-IN')}</span>
+          </div>
+          <p className="text-xs text-slate-400 mb-6 font-medium bg-surface-container-high py-2 px-3 rounded-lg inline-block self-start">Payout cap: ₹{PLANS[1].weeklyPayoutCap.toLocaleString('en-IN')}/week</p>
+          <ul className="space-y-4 border-t border-outline-variant/10 pt-6 mb-8 flex-1">
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />All Shield Lite features</li>
+            <li className="flex items-start gap-3 text-sm text-primary-fixed font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Heat stress cover</li>
+            <li className="flex items-start gap-3 text-sm text-primary-fixed font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Order demand anomaly cover</li>
+            <li className="flex items-start gap-3 text-sm text-primary-fixed font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Priority fraud clearance</li>
+            <li className="flex items-start gap-3 text-sm text-primary-fixed font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />UPI payout within 1 hour</li>
+          </ul>
+          <button onClick={() => navigate('/register')} className="w-full kinetic-button px-6 py-4 rounded-xl bg-primary-container text-white font-bold hover:bg-primary transition-colors shadow-lg">
+            Get Shield Plus
+          </button>
+        </div>
+
+        {/* Shield Max */}
+        <div className="glass-card p-8 rounded-[2rem] border border-outline-variant/10 flex flex-col relative">
+          <h3 className="font-bold text-white text-2xl mb-1 mt-4">{PLANS[2].name}</h3>
+          <div className="flex items-baseline gap-1 mb-4">
+            <span className="text-4xl font-black text-primary-fixed font-mono tracking-tighter">₹{PLANS[2].weeklyPremium}</span>
+            <span className="text-on-surface-variant text-sm font-medium">/week</span>
+          </div>
+          <p className="text-xs text-slate-400 mb-6 font-mono">₹26/day</p>
+          <div className="text-sm text-on-surface-variant mb-6 font-medium">
+            Coverage up to <span className="font-bold text-white font-mono mix-blend-plus-lighter">₹{PLANS[2].coverage.toLocaleString('en-IN')}</span>
+          </div>
+          <p className="text-xs text-slate-400 mb-6 font-medium bg-surface-container-high py-2 px-3 rounded-lg inline-block self-start">Payout cap: ₹{PLANS[2].weeklyPayoutCap.toLocaleString('en-IN')}/week</p>
+          <ul className="space-y-4 border-t border-outline-variant/10 pt-6 mb-8 flex-1">
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />All Shield Plus features</li>
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Social disruption cover</li>
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Extended zone coverage</li>
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Legal assistance</li>
+            <li className="flex items-start gap-3 text-sm text-on-surface-variant font-medium"><CheckCircle2 className="w-5 h-5 text-primary-fixed shrink-0" />Instant UPI payout</li>
+          </ul>
+          <button onClick={() => navigate('/register')} className="w-full kinetic-button px-6 py-4 rounded-xl border border-outline-variant/20 text-white font-bold hover:bg-surface-container hover:text-primary-fixed transition-colors">
+            Get Shield Max
+          </button>
+        </div>
+
+      </div>
+
+      <div className="mt-12 text-slate-400 text-sm text-center">
+        No lock-in. No paperwork. Cancel anytime from your dashboard. Your first payout is automatic.
+      </div>
+    </RevealWrapper>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="bg-background w-full py-12 px-8 relative z-10 border-t border-outline-variant/5">
+      <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center">
+        <div className="mb-8 md:mb-0">
+          <p className="font-body text-xs uppercase tracking-widest font-bold text-on-surface-variant opacity-80">
+            © 2026 GigKavacham. Parametric Income Protection for India's Gig Workers.
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-8">
+          <button className="font-body font-bold text-xs uppercase tracking-widest text-on-surface-variant hover:text-white transition-opacity opacity-80 hover:opacity-100">Privacy Policy</button>
+          <button className="font-body font-bold text-xs uppercase tracking-widest text-on-surface-variant hover:text-white transition-opacity opacity-80 hover:opacity-100">Terms of Service</button>
+          <button className="font-body font-bold text-xs uppercase tracking-widest text-on-surface-variant hover:text-white transition-opacity opacity-80 hover:opacity-100">How It Works</button>
+          <button className="font-body font-bold text-xs uppercase tracking-widest text-on-surface-variant hover:text-white transition-opacity opacity-80 hover:opacity-100">Contact</button>
+        </div>
+      </div>
+    </footer>
+  );
+}

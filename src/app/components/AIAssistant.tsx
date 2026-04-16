@@ -20,6 +20,22 @@ export function AIAssistant() {
   const { user } = useApp();
   const [chatContext, setChatContext] = useState<any>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Hide during hero typewriter phase
+  const [heroTyping, setHeroTyping] = useState(() => {
+    // Initialize to true if we are loading the home page for the first time to prevent flash before Welcome mounts
+    if (window.location.pathname === '/' && !(window as any).__gig_intro_played) {
+      return true;
+    }
+    return document.body.hasAttribute('data-hero-typing');
+  });
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setHeroTyping(document.body.hasAttribute('data-hero-typing'));
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-hero-typing'] });
+    return () => observer.disconnect();
+  }, []);
   
   const handleInitialContextStart = async () => {
     if (!user) return;
@@ -134,6 +150,9 @@ export function AIAssistant() {
     setIsTyping(false);
     setMessages(prev => [...prev, { role: 'assistant', text: responseText }]);
   };
+
+  // Hide everything during hero typing phase
+  if (heroTyping) return null;
 
   return (
     <>
